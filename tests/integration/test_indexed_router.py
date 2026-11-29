@@ -5,6 +5,8 @@ The index is the router's single source of truth: ``router.routes`` reads it, so
 routers on one index always agree on what routes exist.
 """
 
+import asyncio
+
 import pytest
 
 from semantic_router.encoders import FastEmbedEncoder, TfidfEncoder
@@ -137,6 +139,34 @@ async def test_acall_classifies_queries(index, encoder):
 
     assert isinstance(choice, RouteChoice)
     assert choice.name == "politics"
+
+
+@pytest.mark.asyncio
+async def test_returns_matched_utterances_when_requested(index, encoder):
+    router = make_router(index, encoder, top_k=1)
+    politics = POLITICS.utterances[0]
+    chitchat = CHITCHAT.utterances[0]
+
+    default_choice = router(politics)
+    assert default_choice.name == "politics"
+    assert default_choice.matched_utterances is None
+
+    sync_choice = router(politics, return_utterances=True)
+    async_politics, async_chitchat = await asyncio.gather(
+        router.acall(politics, return_utterances=True),
+        router.acall(chitchat, return_utterances=True),
+    )
+
+    for choice, route, text in (
+        (sync_choice, "politics", politics),
+        (async_politics, "politics", politics),
+        (async_chitchat, "chitchat", chitchat),
+    ):
+        assert choice.name == route
+        assert choice.matched_utterances is not None
+        (match,) = choice.matched_utterances
+        assert (match.route, match.text) == (route, text)
+        assert match.score == pytest.approx(1.0, abs=1e-4)
 
 
 def test_limit_none_ranks_every_route(index, encoder):
