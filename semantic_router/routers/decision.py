@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Sequence
 
 from semantic_router.calibration import Calibrator
+from semantic_router.decision_models.answers import TypedAnswer, typed_answers
 from semantic_router.decision_models.base import (
     Answer,
     DecisionModel,
@@ -55,6 +56,12 @@ class DecisionRouter(BaseRouter):
     ) -> dict[str, Answer]:
         """answer several typed questions about one state in a single model pass."""
         return await self.model.aask(state, questions)
+
+    async def aask_typed(
+        self, state: object, questions: dict[str, Question]
+    ) -> dict[str, TypedAnswer]:
+        """Like aask, but parse each answer into its choice, yes/no or score type."""
+        return typed_answers.validate_python(await self.aask(state, questions))
 
     def _route_scores(self, answer: Answer) -> dict[str, float]:
         probs = answer.get("probabilities")
