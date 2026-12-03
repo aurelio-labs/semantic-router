@@ -9,6 +9,7 @@ from semantic_router.decision_models import (
     TypeSafeDecisionModel,
     choice,
     noul,
+    score,
 )
 from semantic_router.route import Route
 from semantic_router.routers import DecisionRouter
@@ -115,6 +116,41 @@ def test_aask_batches_many_questions_in_one_call():
     )
     assert set(out) == {"route", "guard"} and len(s.calls) == 1
     assert set(s.calls[0]["questions"]) == {"route", "guard"}
+
+
+def test_aask_typed_reads_all_three_answer_shapes():
+    body = {
+        "answers": {
+            "route": {
+                "type": "choice",
+                "choice": "billing",
+                "probabilities": {"billing": 1.0},
+            },
+            "guard": {"type": "noul", "noul": 0.0},
+            "level": {
+                "type": "score",
+                "score": 0.25,
+                "legend": {"0": "low", "1": "high"},
+                "probabilities": {"0": 0.75, "1": 0.25},
+            },
+        }
+    }
+    s = FakeSession(FakeResponse(200, body))
+    r = DecisionRouter(model=jev(s), routes=ROUTES)
+    answers = asyncio.run(
+        r.aask_typed(
+            "hi",
+            {
+                "route": r.route_question(),
+                "guard": noul("hostile?"),
+                "level": score("level?", ["low", "high"]),
+            },
+        )
+    )
+    assert answers["route"].choice == "billing"
+    assert answers["guard"].probability_yes == 0.0
+    assert answers["level"].score == 0.25
+    assert answers["level"].legend["1"] == "high"
 
 
 def test_question_helpers_match_the_wire_shape():
