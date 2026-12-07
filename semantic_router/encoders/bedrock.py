@@ -264,8 +264,12 @@ class BedrockEncoder(DenseEncoder):
                         if model_kwargs:
                             embedding_body = embedding_body | model_kwargs
 
-                        # Clean up null values
-                        embedding_body = {k: v for k, v in embedding_body.items() if v}
+                        # Clean up null values, keeping False and 0
+                        embedding_body = {
+                            k: v
+                            for k, v in embedding_body.items()
+                            if v is not None and v != ""
+                        }
 
                         # Format payload
                         embedding_body_payload: str = json.dumps(embedding_body)

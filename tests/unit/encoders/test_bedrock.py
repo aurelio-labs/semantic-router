@@ -195,6 +195,17 @@ class TestBedrockEncoder:
             bedrock_encoder(["test"])
         assert bedrock_encoder.client.invoke_model.call_count == 3
 
+    def test_titan_false_model_kwargs_reach_the_request(self, bedrock_encoder):
+        bedrock_encoder.name = "amazon.titan-embed-text-v2:0"
+        bedrock_encoder.client.invoke_model.return_value = {
+            "body": BytesIO(json.dumps({"embedding": [0.1]}).encode())
+        }
+
+        bedrock_encoder(["test"], model_kwargs={"normalize": False})
+
+        body = bedrock_encoder.client.invoke_model.call_args.kwargs["body"]
+        assert json.loads(body) == {"inputText": "test", "normalize": False}
+
     def test_raises_value_error_if_call_to_bedrock_fails(self, bedrock_encoder):
         bedrock_encoder.client.invoke_model.side_effect = Exception(
             "Bedrock call failed."
