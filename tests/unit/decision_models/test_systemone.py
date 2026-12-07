@@ -207,6 +207,22 @@ def test_nace_request_carries_the_model_the_key_and_text_only():
     assert s.headers[0] == {"Authorization": "Bearer k"}
 
 
+def test_a_list_legend_comes_back_keyed_by_level():
+    # Drex sends a score's legend as a list by default; every model answers keyed
+    listed = {
+        "type": "score",
+        "score": 1.0,
+        "legend": ["calm", "annoyed", "angry"],
+        "probabilities": {"0": 0.1, "1": 0.8, "2": 0.1},
+    }
+    q = {"mood": score(instructions="mood?", levels=["calm", "annoyed", "angry"])}
+    for model in (drex, jev):
+        s = FakeSession(FakeResponse(200, {"answers": {"mood": dict(listed)}}))
+        mood = asyncio.run(DecisionRouter(model=model(s), routes=ROUTES).aask("hi", q))
+        assert mood["mood"]["type"] == "score"
+        assert mood["mood"]["legend"] == {"0": "calm", "1": "annoyed", "2": "angry"}
+
+
 def test_nace_reads_its_key_from_the_environment(monkeypatch):
     monkeypatch.setenv("NACE_API_KEY", "nace-env-SECRET")
     m = NaceDecisionModel()

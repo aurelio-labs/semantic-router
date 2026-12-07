@@ -37,14 +37,13 @@ class NoulAnswer(TypedDict):
 class ScoreAnswer(TypedDict):
     """the answer to a `score` question: the expected level (0-based) and each level's probability.
 
-    `legend` names each level: keyed by its position as a string, or a list in level
-    order from servers that send one (Nace Drex).
+    `legend` names each level, keyed by its position as a string (`"0"`, `"1"`, ...).
     """
 
     type: Literal["score"]
     score: float
     probabilities: dict[str, float]
-    legend: dict[str, str] | list[str]
+    legend: dict[str, str]
     confidence: NotRequired[float]
 
 

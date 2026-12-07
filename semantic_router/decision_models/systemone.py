@@ -17,6 +17,16 @@ class _Retry(Exception):
     pass
 
 
+def _keyed_legends(answers: dict[str, Answer]) -> dict[str, Answer]:
+    # some servers (Nace Drex, by default) send a score's legend as a list in level
+    # order; key it by level as Jev does, so every model answers in one shape
+    for a in answers.values():
+        legend = a.get("legend")
+        if a.get("type") == "score" and isinstance(legend, list):
+            a["legend"] = {str(i): name for i, name in enumerate(legend)}
+    return answers
+
+
 class SystemOneDecisionModel(DecisionModel):
     """any server that speaks /v1/systemone: Jev, Laya, Von, or one of your own.
 
@@ -83,7 +93,7 @@ class SystemOneDecisionModel(DecisionModel):
                         raise _Retry(r.status)
                     if r.status != 200:
                         raise RuntimeError(f"systemone {r.status}: {await r.text()}")
-                    return (await r.json())["answers"]
+                    return _keyed_legends((await r.json())["answers"])
             except (_Retry, asyncio.TimeoutError, aiohttp.ClientError):
                 if attempt == self.retries:
                     raise
