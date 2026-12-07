@@ -169,22 +169,15 @@ There are three kinds of question:
 
 *Noul* is TypeSafe's name for a yes/no question, short for *Bernoulli*: one trial, two outcomes. The answer is the probability of yes, so you choose the cut-off.
 
-Use `aask_typed()` with the same arguments to read answers as Python objects.
-Each answer's `type` distinguishes the three variants:
+So one call can route a message, check it against a guardrail and score its urgency, where 0.x needed a separate router for each.
+
+The answers are plain dicts, typed as `ChoiceAnswer`, `NoulAnswer` or `ScoreAnswer` so your editor and type checker know their keys. A type checker can't tell from a question's name which kind it is, so check `type` first:
 
 ```python
-answers = await router.aask_typed(
-    state="My card was charged twice",
-    questions={"urgent": noul(instructions="Is this time-sensitive?")},
-)
-urgent = answers["urgent"]
-if urgent.type == "noul":
-    print(urgent.probability_yes)
+mood = answers["mood"]
+if mood["type"] == "score":
+    print(mood["score"])  # 1.92
 ```
-
-Use `aask()` when you want the original response dictionaries.
-
-So one call can route a message, check it against a guardrail and score its urgency, where 0.x needed a separate router for each.
 
 `aask()` is async only. In a notebook you can `await` it directly; in a script, run it with `asyncio.run()`.
 

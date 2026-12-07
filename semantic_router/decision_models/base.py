@@ -7,12 +7,44 @@ turns its routes into one choice question; the model answers it.
 from __future__ import annotations
 
 import asyncio
-from typing import ClassVar, Sequence
+from typing import ClassVar, Literal, Sequence, TypedDict, Union
 
 from pydantic import BaseModel, ConfigDict, Field
+from typing_extensions import NotRequired
 
 Question = dict[str, object]
-Answer = dict[str, object]
+
+
+class ChoiceAnswer(TypedDict):
+    """the answer to a `choice` question: the option picked, and every option's probability."""
+
+    type: Literal["choice"]
+    choice: str
+    probabilities: dict[str, float]
+    confidence: NotRequired[float]
+
+
+class NoulAnswer(TypedDict):
+    """the answer to a `noul` (yes/no) question: `noul` is the probability of yes."""
+
+    type: Literal["noul"]
+    noul: float
+    confidence: NotRequired[float]
+
+
+class ScoreAnswer(TypedDict):
+    """the answer to a `score` question: the expected level (0-based) and each level's probability."""
+
+    type: Literal["score"]
+    score: float
+    probabilities: dict[str, float]
+    legend: dict[str, str]
+    confidence: NotRequired[float]
+
+
+# answers are plain dicts at runtime; these types only tell a type checker their keys.
+# check `answer["type"]` to narrow one to its shape before reading its other keys
+Answer = Union[ChoiceAnswer, NoulAnswer, ScoreAnswer]
 
 
 def choice(instructions: str, options: dict[str, str]) -> Question:

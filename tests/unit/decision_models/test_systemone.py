@@ -118,7 +118,7 @@ def test_aask_batches_many_questions_in_one_call():
     assert set(s.calls[0]["questions"]) == {"route", "guard"}
 
 
-def test_aask_typed_reads_all_three_answer_shapes():
+def test_aask_answers_are_plain_dicts_of_all_three_shapes():
     body = {
         "answers": {
             "route": {
@@ -138,19 +138,22 @@ def test_aask_typed_reads_all_three_answer_shapes():
     s = FakeSession(FakeResponse(200, body))
     r = DecisionRouter(model=jev(s), routes=ROUTES)
     answers = asyncio.run(
-        r.aask_typed(
-            "hi",
-            {
+        r.aask(
+            state="hi",
+            questions={
                 "route": r.route_question(),
-                "guard": noul("hostile?"),
-                "level": score("level?", ["low", "high"]),
+                "guard": noul(instructions="hostile?"),
+                "level": score(instructions="level?", levels=["low", "high"]),
             },
         )
     )
-    assert answers["route"].choice == "billing"
-    assert answers["guard"].probability_yes == 0.0
-    assert answers["level"].score == 0.25
-    assert answers["level"].legend["1"] == "high"
+    # typed for a type checker, but the server's dicts come back as they are
+    assert answers == body["answers"]
+    assert all(type(a) is dict for a in answers.values())
+    route, guard, level = answers["route"], answers["guard"], answers["level"]
+    assert route["type"] == "choice" and route["choice"] == "billing"
+    assert guard["type"] == "noul" and guard["noul"] == 0.0
+    assert level["type"] == "score" and level["legend"]["1"] == "high"
 
 
 def test_question_helpers_match_the_wire_shape():
