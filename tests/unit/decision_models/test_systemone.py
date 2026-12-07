@@ -204,8 +204,23 @@ def test_nace_request_carries_the_model_the_key_and_text_only():
     assert r("why was i charged twice").name == "billing"
     assert s.calls[0]["model"] == "drex-max"
     assert set(s.calls[0]) == {"state", "model", "questions"}  # no images array
-    # Drex's default legend is a list; the header asks for the keyed form Jev sends
-    assert s.headers[0] == {"Authorization": "Bearer k", "X-Nace-Legend": "object"}
+    assert s.headers[0] == {"Authorization": "Bearer k"}
+
+
+def test_a_list_legend_comes_back_keyed_by_level():
+    # Drex sends a score's legend as a list by default; every model answers keyed
+    listed = {
+        "type": "score",
+        "score": 1.0,
+        "legend": ["calm", "annoyed", "angry"],
+        "probabilities": {"0": 0.1, "1": 0.8, "2": 0.1},
+    }
+    q = {"mood": score(instructions="mood?", levels=["calm", "annoyed", "angry"])}
+    for model in (drex, jev):
+        s = FakeSession(FakeResponse(200, {"answers": {"mood": dict(listed)}}))
+        mood = asyncio.run(DecisionRouter(model=model(s), routes=ROUTES).aask("hi", q))
+        assert mood["mood"]["type"] == "score"
+        assert mood["mood"]["legend"] == {"0": "calm", "1": "annoyed", "2": "angry"}
 
 
 def test_nace_reads_its_key_from_the_environment(monkeypatch):

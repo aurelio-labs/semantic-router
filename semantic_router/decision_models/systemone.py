@@ -17,6 +17,16 @@ class _Retry(Exception):
     pass
 
 
+def _keyed_legends(answers: dict[str, Answer]) -> dict[str, Answer]:
+    # some servers (Nace Drex, by default) send a score's legend as a list in level
+    # order; key it by level as Jev does, so every model answers in one shape
+    for a in answers.values():
+        legend = a.get("legend")
+        if a.get("type") == "score" and isinstance(legend, list):
+            a["legend"] = {str(i): name for i, name in enumerate(legend)}
+    return answers
+
+
 class SystemOneDecisionModel(DecisionModel):
     """any server that speaks /v1/systemone: Jev, Laya, Von, or one of your own.
 
@@ -42,8 +52,6 @@ class SystemOneDecisionModel(DecisionModel):
     # where to find the key when none is passed, and whether one is required
     api_key_env: ClassVar[str | None] = None
     requires_key: ClassVar[bool] = False
-    # headers a server needs on every request, besides the key
-    extra_headers: ClassVar[dict[str, str]] = {}
 
     _session: aiohttp.ClientSession | None = PrivateAttr(default=None)
     _loop: asyncio.AbstractEventLoop | None = PrivateAttr(default=None)
@@ -75,9 +83,7 @@ class SystemOneDecisionModel(DecisionModel):
             )
         self._loop = loop
         body = {"state": state, "model": self.name, "questions": questions}
-        headers = dict(self.extra_headers)
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         for attempt in range(self.retries + 1):
             try:
                 async with self._session.post(
@@ -87,7 +93,7 @@ class SystemOneDecisionModel(DecisionModel):
                         raise _Retry(r.status)
                     if r.status != 200:
                         raise RuntimeError(f"systemone {r.status}: {await r.text()}")
-                    return (await r.json())["answers"]
+                    return _keyed_legends((await r.json())["answers"])
             except (_Retry, asyncio.TimeoutError, aiohttp.ClientError):
                 if attempt == self.retries:
                     raise
@@ -173,5 +179,3 @@ class NaceDecisionModel(SystemOneDecisionModel):
 
     api_key_env: ClassVar[str | None] = "NACE_API_KEY"
     requires_key: ClassVar[bool] = True
-    # Drex sends a score's legend as a list unless asked for the keyed form Jev sends
-    extra_headers: ClassVar[dict[str, str]] = {"X-Nace-Legend": "object"}
