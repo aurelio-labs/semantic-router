@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from typing_extensions import NotRequired
 
 Question = dict[str, object]
+# what a model's aask returns per question, in the /v1/systemone shape below
+Answer = dict[str, object]
 
 
 class ChoiceAnswer(TypedDict):
@@ -33,18 +35,22 @@ class NoulAnswer(TypedDict):
 
 
 class ScoreAnswer(TypedDict):
-    """the answer to a `score` question: the expected level (0-based) and each level's probability."""
+    """the answer to a `score` question: the expected level (0-based) and each level's probability.
+
+    `legend` names each level: keyed by its position as a string, or a list in level
+    order from servers that send one (Nace Drex).
+    """
 
     type: Literal["score"]
     score: float
     probabilities: dict[str, float]
-    legend: dict[str, str]
+    legend: dict[str, str] | list[str]
     confidence: NotRequired[float]
 
 
-# answers are plain dicts at runtime; these types only tell a type checker their keys.
-# check `answer["type"]` to narrow one to its shape before reading its other keys
-Answer = Union[ChoiceAnswer, NoulAnswer, ScoreAnswer]
+# DecisionRouter.aask's answers: the same plain dicts, typed so a type checker knows
+# their keys. check `answer["type"]` to narrow one before reading its other keys
+TypedAnswer = Union[ChoiceAnswer, NoulAnswer, ScoreAnswer]
 
 
 def choice(instructions: str, options: dict[str, str]) -> Question:

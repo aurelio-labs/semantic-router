@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Sequence
+from typing import Sequence, cast
 
 from semantic_router.calibration import Calibrator
 from semantic_router.decision_models.base import (
     Answer,
     DecisionModel,
     Question,
+    TypedAnswer,
     choice,
 )
 from semantic_router.route import Route
@@ -52,9 +53,13 @@ class DecisionRouter(BaseRouter):
 
     async def aask(
         self, state: object, questions: dict[str, Question]
-    ) -> dict[str, Answer]:
-        """answer several typed questions about one state in a single model pass."""
-        return await self.model.aask(state, questions)
+    ) -> dict[str, TypedAnswer]:
+        """answer several typed questions about one state in a single model pass.
+
+        each answer is the plain dict the model returned, typed by its question kind.
+        """
+        # models return the /v1/systemone shapes; the cast only names them for a type checker
+        return cast("dict[str, TypedAnswer]", await self.model.aask(state, questions))
 
     def _route_scores(self, answer: Answer) -> dict[str, float]:
         probs = answer.get("probabilities")

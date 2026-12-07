@@ -171,13 +171,15 @@ There are three kinds of question:
 
 So one call can route a message, check it against a guardrail and score its urgency, where 0.x needed a separate router for each.
 
-The answers are plain dicts, typed as `ChoiceAnswer`, `NoulAnswer` or `ScoreAnswer` so your editor and type checker know their keys. A type checker can't tell from a question's name which kind it is, so check `type` first:
+The answers are plain dicts, typed as `ChoiceAnswer`, `NoulAnswer` or `ScoreAnswer` (together `TypedAnswer`) so your editor and type checker know their keys. A type checker can't tell from a question's name which kind it is, so check `type` first:
 
 ```python
 mood = answers["mood"]
 if mood["type"] == "score":
     print(mood["score"])  # 1.92
 ```
+
+A score's `legend` is keyed by level (`"0"`, `"1"`, …). Nace Drex sends it as a list in level order instead, so the type allows both.
 
 `aask()` is async only. In a notebook you can `await` it directly; in a script, run it with `asyncio.run()`.
 
