@@ -42,6 +42,8 @@ class SystemOneDecisionModel(DecisionModel):
     # where to find the key when none is passed, and whether one is required
     api_key_env: ClassVar[str | None] = None
     requires_key: ClassVar[bool] = False
+    # headers a server needs on every request, besides the key
+    extra_headers: ClassVar[dict[str, str]] = {}
 
     _session: aiohttp.ClientSession | None = PrivateAttr(default=None)
     _loop: asyncio.AbstractEventLoop | None = PrivateAttr(default=None)
@@ -73,7 +75,9 @@ class SystemOneDecisionModel(DecisionModel):
             )
         self._loop = loop
         body = {"state": state, "model": self.name, "questions": questions}
-        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        headers = dict(self.extra_headers)
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
         for attempt in range(self.retries + 1):
             try:
                 async with self._session.post(
@@ -169,3 +173,5 @@ class NaceDecisionModel(SystemOneDecisionModel):
 
     api_key_env: ClassVar[str | None] = "NACE_API_KEY"
     requires_key: ClassVar[bool] = True
+    # Drex sends a score's legend as a list unless asked for the keyed form Jev sends
+    extra_headers: ClassVar[dict[str, str]] = {"X-Nace-Legend": "object"}

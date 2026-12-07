@@ -179,7 +179,7 @@ if mood["type"] == "score":
     print(mood["score"])  # 1.92
 ```
 
-A score's `legend` is keyed by level (`"0"`, `"1"`, …). Nace Drex sends it as a list in level order instead, so the type allows both.
+A score's `legend` is keyed by level (`"0"`, `"1"`, …) for every model, Nace Drex included.
 
 `aask()` is async only. In a notebook you can `await` it directly; in a script, run it with `asyncio.run()`.
 

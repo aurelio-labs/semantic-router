@@ -204,7 +204,8 @@ def test_nace_request_carries_the_model_the_key_and_text_only():
     assert r("why was i charged twice").name == "billing"
     assert s.calls[0]["model"] == "drex-max"
     assert set(s.calls[0]) == {"state", "model", "questions"}  # no images array
-    assert s.headers[0] == {"Authorization": "Bearer k"}
+    # Drex's default legend is a list; the header asks for the keyed form Jev sends
+    assert s.headers[0] == {"Authorization": "Bearer k", "X-Nace-Legend": "object"}
 
 
 def test_nace_reads_its_key_from_the_environment(monkeypatch):
