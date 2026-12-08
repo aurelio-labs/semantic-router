@@ -3,6 +3,20 @@ title: Changelog
 description: What changed in each Semantic Router release.
 ---
 
+### v1.4.0
+
+`1.4.0` types the answers a `DecisionRouter` gives. At runtime they're the same plain dicts as before. One change affects Nace Drex users, and anyone using a System One server that sends score legends as lists: a `legend` now comes back keyed by level, so read `legend["0"]` where you read `legend[0]`.
+
+#### Feature: Typed decision answers
+
+- `DecisionRouter.aask()` now returns `dict[str, TypedAnswer]`. Each answer is a `ChoiceAnswer`, `NoulAnswer` or `ScoreAnswer`, so your editor and type checker know its keys. Check `answer["type"]` first to narrow it. All four are exported from `semantic_router.decision_models`. ([#882](https://github.com/aurelio-labs/semantic-router/pull/882), towards [#755](https://github.com/aurelio-labs/semantic-router/issues/755))
+- The answers are still the plain dicts the model returns, and `noul` stays the key for a yes/no answer. Custom decision models keep their `aask()` return type, `dict[str, Answer]`, so nothing to change there.
+
+#### Fix: Keyed score legends from System One servers
+
+- `SystemOneDecisionModel` and its subclasses (`TypeSafeDecisionModel`, `NaceDecisionModel`) now turn a score answer's list `legend` into one keyed by level (`{"0": "calm", "1": "angry"}`), as Jev and GLiNER2 send it. Nace Drex sends a list by default, and since `1.3.0` that list was passed through. This applies to any System One server that sent a list. ([#883](https://github.com/aurelio-labs/semantic-router/pull/883))
+- A custom model that implements `DecisionModel.aask()` itself returns its own answers, so its legends are whatever it sends.
+
 ### v1.3.1
 
 `1.3.1` fixes one bug in hybrid routers that use a fitted sparse encoder (`BM25Encoder`, `TfidfEncoder`). There's nothing to change in code written for `1.3.0`.
