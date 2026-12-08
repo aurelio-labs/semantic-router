@@ -1,4 +1,6 @@
 import asyncio
+import multiprocessing
+import os
 from uuid import uuid4
 
 import numpy as np
@@ -123,6 +125,27 @@ def test_sync_call_from_inside_the_router_loop_fails_loudly(router):
     fut = asyncio.run_coroutine_threadsafe(naughty(), base._loop)
     with pytest.raises(RuntimeError, match="deadlock"):
         fut.result(timeout=5)
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
+@pytest.mark.filterwarnings("ignore:This process:DeprecationWarning")  # 3.12+ on fork
+def test_sync_call_works_in_a_forked_child(router):
+    router("refund")  # the parent now has the shared loop and its thread
+
+    def in_child():
+        assert router("i want a refund").name == "billing"
+
+    # a preforking server (gunicorn --preload, celery) copies the process like this
+    child = multiprocessing.get_context("fork").Process(target=in_child)
+    child.start()
+    child.join(30)
+    hung = child.is_alive()
+    if hung:
+        child.kill()
+        child.join()
+    assert not hung, "the sync call hung in the child"
+    assert child.exitcode == 0
+    assert router("it keeps crashing with an error").name == "technical"
 
 
 X_FIT = ["refund", "charged", "invoice", "crash", "error", "bug"] * 20 + ["hello"] * 30

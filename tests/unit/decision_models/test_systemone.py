@@ -1,5 +1,7 @@
 import asyncio
 import json
+import multiprocessing
+import os
 
 import pytest
 
@@ -287,6 +289,34 @@ def test_sync_calls_reuse_one_session_across_calls(server):
     assert r("third").name == "billing"
     assert hits["n"] == 4  # one 429 + three answers, all over the same pooled session
     assert model._session is not None and not model._session.closed
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
+@pytest.mark.filterwarnings("ignore:This process:DeprecationWarning")  # 3.12+ on fork
+def test_a_forked_child_can_call_and_close_without_breaking_the_parent(server):
+    url, hits = server
+    model = local_jev(url)
+    r = DecisionRouter(model=model, routes=ROUTES)
+    r("first")  # a pooled connection on the shared loop, which the child inherits
+
+    def call():
+        assert r("in the child").name == "billing"
+
+    # close() with no call first, and a call, each in its own fork
+    for target in (r.close, call):
+        child = multiprocessing.get_context("fork").Process(target=target)
+        child.start()
+        child.join(30)
+        hung = child.is_alive()
+        if hung:
+            child.kill()
+            child.join()
+        assert not hung and child.exitcode == 0
+    before = hits["n"]
+    # the parent's connection still works: no timeout, so no retry
+    assert r("second").name == "billing"
+    assert hits["n"] == before + 1
+    r.close()
 
 
 def test_close_after_async_calls_on_an_idle_loop_returns(server):
