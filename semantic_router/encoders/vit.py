@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Optional
 
 from pydantic import PrivateAttr
 
@@ -15,6 +15,7 @@ class VitEncoder(DenseEncoder):
 
     name: str = "google/vit-base-patch16-224"
     type: str = "huggingface"
+    multimodal: ClassVar[bool] = True
     processor_kwargs: Dict = {}
     model_kwargs: Dict = {}
     device: Optional[str] = None

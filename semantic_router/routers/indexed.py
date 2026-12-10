@@ -247,11 +247,13 @@ class IndexedRouter(BaseRouter):
         if not isinstance(self.sparse_encoder, FittableMixin):
             old = {r.name: r for r in to_routes(stored_rows)}
             # a route whose fields changed is written whole, so all its rows get the new
-            # ones. the index keeps utterances as text, so images can't be rebuilt from it
+            # ones. the index keeps utterances as text, so a multimodal encoder's stored
+            # rows can't be encoded again: its images would be overwritten as text
             changed = {
                 r.name
                 for r in routes
-                if r.name in old
+                if not self.encoder.multimodal
+                and r.name in old
                 and _record_metadata(r) != _record_metadata(old[r.name])
                 and all(isinstance(u, str) for u in r.utterances)
             }
