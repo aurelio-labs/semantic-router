@@ -15,8 +15,10 @@ def similarity_matrix(xq: np.ndarray, index: np.ndarray) -> np.ndarray:
 
     index_norm = norm(index, axis=1)
     xq_norm = norm(xq.T)
-    sim = np.dot(index, xq.T) / (index_norm * xq_norm)
-    return sim
+    dot = np.dot(index, xq.T)
+    denom = index_norm * xq_norm
+    # a zero vector has no direction: score it 0, as NaN would rank above any match
+    return np.divide(dot, denom, out=np.zeros(dot.shape), where=denom != 0)
 
 
 def top_scores(sim: np.ndarray, top_k: int = 5) -> Tuple[np.ndarray, np.ndarray]:
