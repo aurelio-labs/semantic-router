@@ -144,12 +144,7 @@ class IndexedRouter(BaseRouter):
         self.index = index
         # build synchronously so a constructed router is ready to call; the given routes
         # are upserted onto whatever the index already holds
-        stored: list[Utterance] = (
-            self.index.get_utterances()
-            if isinstance(self.sparse_encoder, FittableMixin)
-            else []
-        )
-        self._upsert(stored, list(routes))
+        self._upsert(self.index.get_utterances(), list(routes))
         self.refresh()
 
     @property
@@ -250,7 +245,20 @@ class IndexedRouter(BaseRouter):
         it was.
         """
         if not isinstance(self.sparse_encoder, FittableMixin):
-            self._index(routes)
+            old = {r.name: r for r in to_routes(stored_rows)}
+            # a route whose fields changed is written whole, so all its rows get the new
+            # ones. the index keeps utterances as text, so images can't be rebuilt from it
+            changed = {
+                r.name
+                for r in routes
+                if r.name in old
+                and _record_metadata(r) != _record_metadata(old[r.name])
+                and all(isinstance(u, str) for u in r.utterances)
+            }
+            self._index(
+                [r for r in routes if r.name not in changed]
+                + [r for r in _merge(list(old.values()), routes) if r.name in changed]
+            )
             return
         stored = to_routes(stored_rows)
         corpus = _merge(stored, routes)
@@ -290,13 +298,11 @@ class IndexedRouter(BaseRouter):
 
     async def _on_add(self, routes: list[Route]) -> None:
         # read the stored routes fresh: another router may have written since this one
-        stored: list[Utterance] = []
-        if isinstance(self.sparse_encoder, FittableMixin):
-            stored = (
-                await asyncio.to_thread(self.index.get_utterances)
-                if in_sync_call()
-                else await self.index.aget_utterances()
-            )
+        stored: list[Utterance] = (
+            await asyncio.to_thread(self.index.get_utterances)
+            if in_sync_call()
+            else await self.index.aget_utterances()
+        )
         await asyncio.to_thread(self._upsert, stored, routes, True)
         await self.arefresh()
 

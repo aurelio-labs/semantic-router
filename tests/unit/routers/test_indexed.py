@@ -527,3 +527,30 @@ class OldCall(Keywords):
 def test_a_router_with_an_old_acall_still_works_when_called():
     assert OldCall(ROUTES)("refund").name == "billing"
     assert OldCall(ROUTES)("refund", limit=None)[0].name == "billing"
+
+
+def _assert_billing_updated(router):
+    billing = next(r for r in router.index.get_routes() if r.name == "billing")
+    assert billing.confidence_threshold == 0.9
+    assert billing.description == "billing"
+    assert sorted(billing.utterances) == ["charged twice", "refund please"]
+    rows = router.index.get_utterances()
+    assert [u.metadata["sr_confidence_threshold"] for u in rows] == [0.9, 0.9]
+    assert router._bar("billing") == 0.9
+
+
+def test_adding_to_an_existing_route_updates_its_fields():
+    old = Route(name="billing", utterances=["refund please"], confidence_threshold=0.1)
+    new = Route(
+        name="billing",
+        utterances=["charged twice"],
+        description="billing",
+        confidence_threshold=0.9,
+    )
+
+    router = IndexedRouter(FakeEncoder(), [old])
+    router.add(new)
+    _assert_billing_updated(router)
+
+    index = IndexedRouter(FakeEncoder(), [old]).index
+    _assert_billing_updated(IndexedRouter(FakeEncoder(), [new], index=index))
