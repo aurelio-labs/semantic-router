@@ -1,4 +1,5 @@
 import asyncio
+from typing import ClassVar
 from uuid import uuid4
 
 import numpy as np
@@ -527,3 +528,45 @@ class OldCall(Keywords):
 def test_a_router_with_an_old_acall_still_works_when_called():
     assert OldCall(ROUTES)("refund").name == "billing"
     assert OldCall(ROUTES)("refund", limit=None)[0].name == "billing"
+
+
+def _assert_billing_updated(router):
+    billing = next(r for r in router.index.get_routes() if r.name == "billing")
+    assert billing.confidence_threshold == 0.9
+    assert billing.description == "billing"
+    assert sorted(billing.utterances) == ["charged twice", "refund please"]
+    rows = router.index.get_utterances()
+    assert [u.metadata["sr_confidence_threshold"] for u in rows] == [0.9, 0.9]
+    assert router._bar("billing") == 0.9
+
+
+def test_adding_to_an_existing_route_updates_its_fields():
+    old = Route(name="billing", utterances=["refund please"], confidence_threshold=0.1)
+    new = Route(
+        name="billing",
+        utterances=["charged twice"],
+        description="billing",
+        confidence_threshold=0.9,
+    )
+
+    router = IndexedRouter(FakeEncoder(), [old])
+    router.add(new)
+    _assert_billing_updated(router)
+
+    index = IndexedRouter(FakeEncoder(), [old]).index
+    _assert_billing_updated(IndexedRouter(FakeEncoder(), [new], index=index))
+
+
+class Pictures(FakeEncoder):
+    multimodal: ClassVar[bool] = True
+
+    def __call__(self, docs):
+        return [[0.1, 0.2, 0.3] if isinstance(d, str) else [9, 9, 9] for d in docs]
+
+
+def test_adding_to_a_stored_image_route_keeps_its_vectors():
+    router = IndexedRouter(Pictures(), [Route(name="cats", utterances=[object()])])
+
+    router.add(Route(name="cats", utterances=["a cat"], confidence_threshold=0.9))
+
+    assert router.index.index[0].tolist() == [9, 9, 9]

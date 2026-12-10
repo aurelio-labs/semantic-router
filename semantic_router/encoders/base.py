@@ -10,6 +10,8 @@ from semantic_router.schema import SparseEmbedding
 class DenseEncoder(BaseModel):
     name: str
     type: str = Field(default="base")
+    # True if docs can be something other than text, which an index only keeps as str
+    multimodal: ClassVar[bool] = False
 
     model_config: ClassVar[ConfigDict] = ConfigDict(arbitrary_types_allowed=True)
 

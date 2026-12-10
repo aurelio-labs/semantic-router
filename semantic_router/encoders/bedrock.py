@@ -20,7 +20,7 @@ import json
 import os
 import re
 from time import sleep
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, ClassVar, Dict, List, Optional, Union
 
 import tiktoken
 
@@ -96,6 +96,7 @@ class BedrockEncoder(DenseEncoder):
 
     client: Any = None
     type: str = "bedrock"
+    multimodal: ClassVar[bool] = True
     input_type: Optional[str] = "search_query"
     name: str
     access_key_id: Optional[str] = None
