@@ -134,6 +134,38 @@ class TestTfidfEncoder:
         for d in docs:
             assert dot(d, d) == pytest.approx(1.0)
 
+    @pytest.mark.parametrize(
+        ("utterance", "expected_words"),
+        [
+            # Arabic comma, question mark and semicolon follow the word without a space
+            ("هل عندكم كتب؛ مجلات، صحف؟", ["صحف", "عندكم", "كتب", "مجلات", "هل"]),
+            # guillemets and curly quotes around a word
+            ("قال «الكتاب» ثم “القلم”", ["القلم", "الكتاب", "ثم", "قال"]),
+            # horizontal ellipsis and em dash
+            ("end… “quote” done—", ["done", "end", "quote"]),
+        ],
+    )
+    def test_unicode_punctuation_is_not_part_of_a_word(
+        self, tfidf_encoder, utterance, expected_words
+    ):
+        tfidf_encoder.fit([Route(name="test_route", utterances=[utterance])])
+        assert sorted(tfidf_encoder.word_index) == expected_words
+
+    def test_arabic_query_matches_a_word_followed_by_a_question_mark(
+        self, tfidf_encoder
+    ):
+        tfidf_encoder.fit(
+            [
+                Route(name="books", utterances=["أين الكتاب؟", "أريد الكتاب الجديد"]),
+                Route(name="chat", utterances=["مرحبا بك"]),
+            ]
+        )
+        query = tfidf_encoder(["الكتاب"])[0]
+        document = tfidf_encoder(["أين الكتاب؟"])[0]
+        shared = query.embedding[:, 0].tolist()
+        assert set(shared) <= set(document.embedding[:, 0].tolist())
+        assert len(shared) == 1
+
 
 def test_word_index_is_the_same_in_every_process():
     """Word ids end up in remote indexes, so they must not depend on the

@@ -1,5 +1,6 @@
 import asyncio
 import string
+import unicodedata
 from collections import Counter
 from typing import Dict, List
 
@@ -98,7 +99,12 @@ class TfidfEncoder(SparseEncoder, FittableMixin):
 
     def _preprocess(self, doc: str) -> str:
         lowercased_doc = doc.lower()
-        no_punctuation_doc = lowercased_doc.translate(
-            str.maketrans("", "", string.punctuation)
+        # string.punctuation is ASCII only: it leaves "،" "؟" "؛" "«»" "“”" "…" "—"
+        # attached to the word before them, so "الكتاب؟" and "الكتاب" got different ids.
+        # Category P* covers those; ASCII symbols such as "$" and "+" stay removed as before.
+        no_punctuation_doc = "".join(
+            char
+            for char in lowercased_doc
+            if char not in string.punctuation and unicodedata.category(char)[0] != "P"
         )
         return no_punctuation_doc
