@@ -112,6 +112,41 @@ def _merge(stored: list[Route], new: list[Route]) -> list[Route]:
     return list(merged.values())
 
 
+# Below 16 sparse features, NumPy guard/allocation overhead outweighs the dict round-trip.
+_SPARSE_VECTORIZE_MIN_FEATURES = 16
+
+
+def _scale_sparse_query(sparse: SparseEmbedding, weight: float) -> SparseEmbedding:
+    """Apply the router's weight, keeping the historical key canonicalization."""
+    if type(sparse) is SparseEmbedding and type(weight) is float:
+        array = sparse.embedding
+        if (
+            type(array) is np.ndarray
+            and array.dtype == np.float64
+            and array.ndim == 2
+            and array.shape[1] == 2
+            and len(array) >= _SPARSE_VECTORIZE_MIN_FEATURES
+        ):
+            keys, values = array.T
+            # Standard encoders emit sorted, unique integer IDs. In that case
+            # the dict round-trip only copies the keys and multiplies the values.
+            # Keep IDs in range even where NumPy's native int is 32-bit.
+            if (
+                0 <= keys[0]
+                and keys[-1] < 2**31
+                and np.all(keys[1:] > keys[:-1])
+                and np.array_equal(keys, np.floor(keys))
+            ):
+                # Integer conversion in to_dict previously normalized -0.0 keys.
+                return SparseEmbedding.from_compact_array(
+                    np.array([np.abs(keys), values * weight]).T
+                )
+
+    return SparseEmbedding.from_dict(
+        {key: value * weight for key, value in sparse.to_dict().items()}
+    )
+
+
 class IndexedRouter(BaseRouter):
     def __init__(
         self,
@@ -356,9 +391,7 @@ class IndexedRouter(BaseRouter):
         if sparse is not None:
             # convex mix: alpha on dense, the rest on sparse, summed inside the hybrid index
             vec = vec * self.alpha
-            sparse = SparseEmbedding.from_dict(
-                {k: v * (1 - self.alpha) for k, v in sparse.to_dict().items()}
-            )
+            sparse = _scale_sparse_query(sparse, 1 - self.alpha)
         sync = in_sync_call()
         kwargs: dict = {"vector": vec, "top_k": self.top_k, "sparse_vector": sparse}
         # a custom index written before return_utterances existed doesn't take it:

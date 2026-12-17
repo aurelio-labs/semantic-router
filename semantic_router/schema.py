@@ -185,9 +185,7 @@ class SparseEmbedding(BaseModel):
         :return: A dictionary of sparse values.
         :rtype: dict
         """
-        return {
-            i: v for i, v in zip(self.embedding[:, 0].astype(int), self.embedding[:, 1])
-        }
+        return dict(zip(self.embedding[:, 0].astype(int), self.embedding[:, 1]))
 
     def to_pinecone(self):
         """Convert a SparseEmbedding object to a Pinecone dictionary.
