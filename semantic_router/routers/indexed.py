@@ -144,7 +144,12 @@ class IndexedRouter(BaseRouter):
         self.index = index
         # build synchronously so a constructed router is ready to call; the given routes
         # are upserted onto whatever the index already holds
-        self._upsert(self.index.get_utterances(), list(routes))
+        stored: list[Utterance] = (
+            self.index.get_utterances()
+            if routes or isinstance(self.sparse_encoder, FittableMixin)
+            else []
+        )
+        self._upsert(stored, list(routes))
         self.refresh()
 
     @property
