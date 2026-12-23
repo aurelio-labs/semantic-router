@@ -3,6 +3,18 @@ title: Changelog
 description: What changed in each Semantic Router release.
 ---
 
+### v1.4.1
+
+`1.4.1` fixes five bugs in local routing, saved router files, the Bedrock encoder, and the Pinecone and Qdrant indexes. There's nothing to change in code written for `1.4.0`.
+
+#### Fixes
+
+- A stored embedding of all zeros now scores 0 in `LocalIndex`, and 0 on the dense side of `HybridLocalIndex`. It used to score NaN, which ranked above an exact match, so the query went to the wrong route or to none. A query embedding of all zeros scores 0 against every row in `LocalIndex`. ([#892](https://github.com/aurelio-labs/semantic-router/issues/892), [#893](https://github.com/aurelio-labs/semantic-router/pull/893))
+- A router saved with a `LiteLLMEncoder` keeps the provider in its model name (`mistral/mistral-embed`), so the file loads again. A file saved by an earlier version has only `mistral-embed`: add the provider back by hand, or save the router again. ([#887](https://github.com/aurelio-labs/semantic-router/pull/887))
+- `BedrockEncoder` passes `False` and `0` in `model_kwargs` to Amazon Titan models. They used to be dropped, so with Titan Text Embeddings V2, `encoder(docs=docs, model_kwargs={"normalize": False})` still returned normalized vectors. This affects direct calls to the encoder: a router doesn't pass `model_kwargs`. ([#885](https://github.com/aurelio-labs/semantic-router/pull/885))
+- `PineconeIndex` raises when an async list or create request fails, with the HTTP status and response body. A wrong API key used to end in `KeyError: 'indexes'`, and a failed create left the index without a host. A 409 with a JSON body on create is still accepted: another process has just created the index, so it's looked up and used. ([#897](https://github.com/aurelio-labs/semantic-router/pull/897))
+- `QdrantIndex` with a `namespace` counts only that namespace in `len(index)` and `index.describe().vectors`. Both used to count the whole collection. ([#891](https://github.com/aurelio-labs/semantic-router/pull/891))
+
 ### v1.4.0
 
 `1.4.0` types the answers a `DecisionRouter` gives. At runtime they're the same plain dicts as before. One change affects Nace Drex users, and anyone using a System One server that sends score legends as lists: a `legend` now comes back keyed by level, so read `legend["0"]` where you read `legend[0]`.
