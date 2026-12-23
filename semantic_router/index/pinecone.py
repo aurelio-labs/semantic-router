@@ -1098,6 +1098,11 @@ class PineconeIndex(BaseIndex):
                 f"{self.base_url}/indexes",
                 headers=self.headers,
             ) as response:
+                if response.status != 200:
+                    error_message = await response.text()
+                    raise Exception(
+                        f"Failed to list indexes: {response.status} : {error_message}"
+                    )
                 return await response.json(content_type=None)
 
     async def _async_upsert(
@@ -1168,6 +1173,12 @@ class PineconeIndex(BaseIndex):
                 json=params,
                 headers=self.headers,
             ) as response:
+                # 409: another process has just created it
+                if response.status not in (200, 201, 409):
+                    error_message = await response.text()
+                    raise Exception(
+                        f"Failed to create index: {response.status} : {error_message}"
+                    )
                 return await response.json(content_type=None)
 
     async def _async_delete(self, ids: list[str], namespace: str = ""):
