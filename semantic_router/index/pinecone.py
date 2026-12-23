@@ -324,23 +324,29 @@ class PineconeIndex(BaseIndex):
 
     async def _aread_metric(self) -> None:
         """Read the metric for a query, which must go through even if this can't."""
-        body = None
+        metric = None
         try:
             status, text = await self._async_get_index(self.index_name, timeout=5)
             reason = f"HTTP {status}"
-            passing = status >= 500 or status in (408, 429)
             if status == 200:
-                body = json.loads(text)
-        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
-            reason, passing = repr(e), True
-        if passing:
-            # the next query tries again
-            logger.warning(
-                f"[PineconeIndex] Could not read the metric of index {self.index_name} "
-                f"({reason}); scoring this query's matches as {self.metric}."
-            )
+                metric = json.loads(text)["metric"]
+        except (
+            aiohttp.ClientError,
+            asyncio.TimeoutError,
+            ValueError,
+            KeyError,
+            TypeError,
+        ) as e:
+            status, reason = 0, repr(e)
+        refused = 400 <= status < 500 and status not in (408, 429)
+        if refused or isinstance(metric, str):
+            self._read_metric(metric)
             return
-        self._read_metric(body.get("metric") if isinstance(body, dict) else None)
+        # anything else may pass, so the next query tries again
+        logger.warning(
+            f"[PineconeIndex] Could not read the metric of index {self.index_name} "
+            f"({reason}); scoring this query's matches as {self.metric}."
+        )
 
     def _scores(self, matches: Any) -> List[float]:
         """The score per match, higher is better. A euclidean index returns the squared
