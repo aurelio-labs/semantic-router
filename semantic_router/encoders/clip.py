@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Optional
 
 import numpy as np
 from pydantic import PrivateAttr
@@ -34,6 +34,7 @@ class CLIPEncoder(DenseEncoder):
 
     name: str = "openai/clip-vit-base-patch16"
     type: str = "huggingface"
+    multimodal: ClassVar[bool] = True
     tokenizer_kwargs: Dict = {}
     processor_kwargs: Dict = {}
     model_kwargs: Dict = {}
