@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import math
 import os
@@ -319,6 +320,23 @@ class PineconeIndex(BaseIndex):
                 f"scoring its matches as {self.metric}."
             )
         self._metric_read = True
+
+    async def _aread_metric(self) -> None:
+        """Read the metric for a query, which must go through even if this can't."""
+        try:
+            described = await self._async_describe_index(self.index_name)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            # maybe a passing failure: the next query tries again
+            logger.warning(
+                f"[PineconeIndex] Could not reach Pinecone to read the metric of index "
+                f"{self.index_name} ({e!r}); scoring its matches as {self.metric}."
+            )
+            return
+        except ValueError:  # an answer that isn't JSON, such as a plain-text denial
+            described = None
+        self._read_metric(
+            described.get("metric") if isinstance(described, dict) else None
+        )
 
     def _scores(self, matches: Any) -> List[float]:
         """The score per match, higher is better. A euclidean index returns the squared
@@ -951,8 +969,7 @@ class PineconeIndex(BaseIndex):
             raise ValueError("Async index is not initialized.")
         if not self._metric_read:
             # given a host and dimensions, an async index is ready without a describe
-            described = await self._async_describe_index(self.index_name)
-            self._read_metric(described.get("metric"))
+            await self._aread_metric()
         query_vector_list = vector.tolist()
         if route_filter is not None:
             filter_query = {"sr_route": {"$in": route_filter}}

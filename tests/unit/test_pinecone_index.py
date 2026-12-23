@@ -1,9 +1,11 @@
 """Unit tests for PineconeIndex: async requests (a local HTTP server) and scores."""
 
+import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
 import numpy as np
 import pytest
 from aiohttp import web
@@ -145,7 +147,18 @@ async def test_init_async_index_takes_the_metric_of_an_index_created_meanwhile()
 
 
 @pytest.mark.asyncio
-async def test_aquery_reads_the_metric_once_and_keeps_its_own_when_it_cannot():
+@pytest.mark.parametrize(
+    "answer, requests",
+    [
+        ({"return_value": {"status": 403, "error": {}}}, 1),
+        ({"side_effect": json.JSONDecodeError("Expecting value", "Forbidden", 0)}, 1),
+        # a passing failure is tried again on the next query
+        ({"side_effect": aiohttp.ClientConnectionError()}, 2),
+        ({"side_effect": asyncio.TimeoutError()}, 2),
+    ],
+    ids=["denied", "plain text", "unreachable", "timeout"],
+)
+async def test_aquery_goes_through_when_the_metric_cannot_be_read(answer, requests):
     idx = PineconeIndex.model_construct(
         index_name="i",
         base_url="https://api.pinecone.io",
@@ -154,7 +167,7 @@ async def test_aquery_reads_the_metric_once_and_keeps_its_own_when_it_cannot():
         dimensions=2,
         host="https://h.pinecone.io",
     )
-    describe = AsyncMock(return_value={"status": 403, "error": {}})
+    describe = AsyncMock(**answer)
     with (
         patch.object(PineconeIndex, "_async_describe_index", describe),
         patch.object(PineconeIndex, "_async_query", AsyncMock(return_value=MATCHES)),
@@ -162,7 +175,7 @@ async def test_aquery_reads_the_metric_once_and_keeps_its_own_when_it_cannot():
         for _ in range(2):
             got, _routes = await idx.aquery(vector=np.array([1.0, 0.0]))
             assert got.tolist() == [1.0, 0.25]
-    describe.assert_awaited_once()
+    assert describe.await_count == requests
 
 
 # Pinecone scores a euclidean index by squared distance, lowest best
