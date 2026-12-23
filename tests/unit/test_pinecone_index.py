@@ -159,6 +159,7 @@ async def test_init_async_index_takes_the_metric_of_an_index_created_meanwhile()
         ((200, "<html>"), True),
         ((200, "{}"), True),
         ((200, '{"metric": null}'), True),
+        ((200, '{"metric": ""}'), True),
         ((200, "null"), True),
         (aiohttp.ClientConnectionError(), True),
         (asyncio.TimeoutError(), True),

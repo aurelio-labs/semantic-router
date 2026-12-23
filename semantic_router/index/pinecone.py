@@ -123,6 +123,10 @@ class PineconeRecord(BaseModel):
         return d
 
 
+# what Pinecone can score an index by
+_METRICS = ("cosine", "dotproduct", "euclidean")
+
+
 class PineconeIndex(BaseIndex):
     index_prefix: str = "semantic-router--"
     api_key: Optional[str] = None
@@ -313,7 +317,7 @@ class PineconeIndex(BaseIndex):
     def _read_metric(self, metric: Any) -> None:
         """Take the metric from the index itself. It is fixed when the index is created,
         so an existing index may not use the one passed here."""
-        if isinstance(metric, str):
+        if metric in _METRICS:
             self.metric = metric
         else:
             logger.warning(
@@ -339,7 +343,7 @@ class PineconeIndex(BaseIndex):
         ) as e:
             status, reason = 0, repr(e)
         refused = 400 <= status < 500 and status not in (408, 429)
-        if refused or isinstance(metric, str):
+        if refused or metric in _METRICS:
             self._read_metric(metric)
             return
         # anything else may pass, so the next query tries again
