@@ -156,7 +156,7 @@ Both methods are monotone, so calibration never changes which route ranks first.
 
 ## When routes change
 
-`add()` and `remove()` refit the calibrator on the labelled queries you last passed to `fit()`. Labels for a removed route become `None`. A new route has no labelled queries yet, so the router warns you to call `fit()` again with some.
+`add()` and `remove()` refit the calibrator on the labelled queries you last passed to `fit()`. Labels for a removed route become `None`. If you then add a route with the same name, the refit uses its labels again, so call `fit()` again if the route's meaning has changed. A new route has no labelled queries yet, so the router warns you to call `fit()` again with some.
 
 A calibrator you passed in yourself, or loaded from a file, has no labelled queries to refit on. When the routes change, it's dropped with a warning, and confidences are raw again until you call `fit()`.
 
