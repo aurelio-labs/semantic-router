@@ -439,7 +439,9 @@ class QdrantIndex(BaseIndex):
         return IndexConfig(
             type=self.type,
             dimensions=collection_info.config.params.vectors.size,
-            vectors=collection_info.points_count,
+            vectors=(
+                collection_info.points_count if self.namespace is None else len(self)
+            ),
         )
 
     def is_ready(self) -> bool:
@@ -665,14 +667,18 @@ class QdrantIndex(BaseIndex):
         return mapping[metric]
 
     def __len__(self):
-        """Returns the total number of vectors in the index. If the index is not initialized
-        returns 0.
+        """Returns the total number of vectors in the index, or in this namespace if
+        one is set. If the index is not initialized returns 0.
 
         :return: The total number of vectors.
         :rtype: int
         """
         if not self.client.collection_exists(self.index_name):
             return 0
+        if self.namespace is not None:
+            return self.client.count(
+                self.index_name, count_filter=self._build_filter()
+            ).count
         return self.client.get_collection(self.index_name).points_count or 0
 
     async def adelete(self, route_name: str) -> list[str]:
