@@ -66,6 +66,17 @@ class FitReport:
     ece: float  # calibration error of the stated confidences
 
 
+class JudgedScores(dict[str, float]):
+    """scores that already say which routes cleared their bar. a Chain gives these: the
+    bar is the one of the router that answered, which the Chain can't know by name.
+
+    `cleared` has no entry for a route that router had no bar for."""
+
+    def __init__(self, scores: dict[str, float], cleared: dict[str, bool]):
+        super().__init__(scores)
+        self.cleared = cleared
+
+
 @dataclass(frozen=True)
 class QueryResult:
     """what scoring one query gives: the raw score per route, and the matches behind it.
@@ -151,6 +162,15 @@ class BaseRouter(ABC):
                 return r.confidence_threshold
         return self.confidence_threshold
 
+    def _clears(
+        self, scores: dict[str, float], probs: dict[str, float], name: str
+    ) -> bool | None:
+        """whether a route's confidence clears its bar, None if it has no bar."""
+        if isinstance(scores, JudgedScores) and name in scores.cleared:
+            return scores.cleared[name]
+        bar = self._bar(name)
+        return None if bar is None else probs[name] >= bar
+
     def _choose(
         self,
         scores: dict[str, float],
@@ -165,8 +185,11 @@ class BaseRouter(ABC):
         for n in ranked:
             c = probs[n]
             # a per-call threshold wins over the route's and the router's
-            bar = self._bar(n) if threshold is None else threshold
-            if bar is None or c >= bar:
+            if threshold is None:
+                cleared = self._clears(scores, probs, n) is not False
+            else:
+                cleared = c >= threshold
+            if cleared:
                 picks.append(
                     RouteChoice(
                         name=n,
