@@ -311,10 +311,10 @@ class BaseRouter(ABC):
             )
             self.calibrator = None
             return
-        X, y, method = self._fit_data
+        X, labels, method = self._fit_data
         names = {r.name for r in self.routes}
         # a label for a route that is gone now means no route should match
-        y = [t if t in names else None for t in y]
+        y = [t if t in names else None for t in labels]
         try:
             await self.afit(X, y, method)
         except ValueError as e:
@@ -323,6 +323,8 @@ class BaseRouter(ABC):
             )
             self.calibrator = None
             return
+        # keep the labels fit() was given: a removed route gets its own back when re-added
+        self._fit_data = (X, labels, method)
         if unlabelled := sorted(names - set(y)):
             logger.warning(
                 f"refitted the calibrator, but {unlabelled} have no labelled queries; "

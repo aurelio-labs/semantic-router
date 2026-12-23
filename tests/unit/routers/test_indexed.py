@@ -157,12 +157,27 @@ def test_add_refits_the_calibrator(router):
     assert router("can i call a human").calibrated
 
 
-def test_remove_refits_with_the_removed_routes_queries_as_no_route(router):
+def test_remove_refits_with_the_removed_routes_queries_as_no_route(router, monkeypatch):
     router.fit(X_FIT, Y_FIT)
     before = router.calibrator
+    afit, refitted = router.afit, []
+
+    async def spy(X, y, method):
+        refitted.append(y)
+        return await afit(X, y, method)
+
+    monkeypatch.setattr(router, "afit", spy)
     router.remove("technical")
     assert router.calibrator is not None and router.calibrator is not before
-    assert "technical" not in router._fit_data[1]
+    assert refitted == [[None if y == "technical" else y for y in Y_FIT]]
+
+
+def test_replacing_a_route_refits_on_its_own_labels(router):
+    router.fit(X_FIT, Y_FIT)
+    before = router("refund").confidence
+    router.remove("billing")
+    router.add(ROUTES[0])
+    assert router("refund").confidence == pytest.approx(before)
 
 
 def test_a_route_change_drops_a_calibrator_it_cannot_refit(monkeypatch):
