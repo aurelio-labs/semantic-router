@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import math
 from typing import Sequence
 
+from semantic_router.calibration import Method
 from semantic_router.route import Route
-from semantic_router.routers.base import BaseRouter, JudgedScores, QueryResult
+from semantic_router.routers.base import (
+    BaseRouter,
+    FitReport,
+    JudgedScores,
+    QueryResult,
+)
 from semantic_router.schema import MatchedUtterance
 
 
@@ -15,7 +22,9 @@ class Chain(BaseRouter):
     """try routers in order; the first whose best confidence clears its bar answers.
 
     The bars of the router that answered decide which routes are returned. The chain's own
-    `confidence_threshold` is for routes that router has no threshold for.
+    `confidence_threshold` is for routes that router has no threshold for. Once the chain
+    is fitted, a confidence has to clear it before and after the chain's calibration to
+    stop there, and after it to be returned.
 
     Matched utterances, when asked for, are those of the router that answered.
     """
@@ -59,6 +68,18 @@ class Chain(BaseRouter):
             return custom
         return await self._chain(queries, return_utterances=return_utterances)
 
+    async def afit(
+        self, X: Sequence[str], y: Sequence[str | None], method: Method = "platt"
+    ) -> FitReport:
+        # the calibrator helps decide which router answers, so a new one must not be
+        # fitted on answers the old one chose. fit a copy without it, so calls made
+        # meanwhile still use the old one
+        bare = copy.copy(self)
+        bare.calibrator = None
+        report = await super(Chain, bare).afit(X, y, method)
+        self.calibrator, self._fit_data = bare.calibrator, bare._fit_data
+        return report
+
     async def _chain(
         self, queries: Sequence[str], return_utterances: bool = False
     ) -> list[QueryResult]:
@@ -84,7 +105,11 @@ class Chain(BaseRouter):
                 cleared = r._clears(raw, probs, top)
                 if cleared is None:
                     bar = self.confidence_threshold
-                    cleared = bar is None or probs[top] >= bar
+                    # after the chain's own calibration too, as the final check does, or
+                    # the answer could be dropped with the next router never asked
+                    cleared = bar is None or (
+                        probs[top] >= bar and self._probs(probs)[top] >= bar
+                    )
                 if r is self.routers[-1] or cleared:
                     # in raw-score order, so routes the calibrator ties keep their order
                     order = sorted(raw, key=raw.__getitem__, reverse=True)

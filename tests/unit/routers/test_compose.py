@@ -1,5 +1,6 @@
 import asyncio
 
+import numpy as np
 import pytest
 
 from semantic_router.route import Route
@@ -261,3 +262,83 @@ def test_merge_uses_its_own_threshold_for_routes_without_one():
     strict = Canned({"a": 0.8}, confidence_threshold=0.95)
     assert Merge(routers=[strict, strict])("q").name == "a"
     assert Merge(routers=[strict, strict], confidence_threshold=0.9)("q").name is None
+
+
+@pytest.mark.parametrize("utterances", [False, True])
+def test_a_calibrated_chain_asks_the_next_router_when_its_own_bar_is_missed(utterances):
+    first, second = Canned({"a": 0.8}), Canned({"b": 0.96})
+    chain = Chain(routers=[first, second], confidence_threshold=0.7)
+    # 0.8 clears the bar, the 0.6 it is calibrated to doesn't
+    chain.calibrator = lambda raw: raw * 0.75
+
+    choice = chain("q", return_utterances=utterances)
+
+    assert choice.name == "b" and choice.confidence == pytest.approx(0.72)
+    assert chain.evaluate(X=["q"], y=["b"]) == 1.0
+
+
+@pytest.mark.parametrize("score, calls", [(0.8, 0), (0.6, 1)])
+def test_a_calibrator_that_raises_confidence_does_not_stop_a_chain_earlier(
+    score, calls
+):
+    first, second = Canned({"a": score}), Canned({"b": 0.75})
+    chain = Chain(routers=[first, second], confidence_threshold=0.7)
+    chain.calibrator = lambda raw: raw * 1.25
+    assert chain("q").name == ("b" if calls else "a") and second.calls == calls
+
+
+class Lookup(BaseRouter):
+    """scores route "a" by query"""
+
+    def __init__(self, scores):
+        super().__init__(ROUTES)
+        self.lookup = scores
+
+    async def _scores(self, query):
+        return {"a": self.lookup[query]}
+
+
+def fitted_chain():
+    # the first router is sure of itself but often wrong, the second one is right
+    X = [f"q{i}" for i in range(40)]
+    y = ["a" if i % 2 else None for i in range(40)]
+    first = Lookup({q: 0.6 + (i % 10) / 50 for i, q in enumerate(X)})
+    second = Lookup({q: 0.95 if t else 0.05 for q, t in zip(X, y)})
+    chain = Chain(routers=[first, second], confidence_threshold=0.7)
+    chain.fit(X, y)
+    return chain, X, y
+
+
+def test_refitting_a_chain_does_not_depend_on_the_calibrator_it_replaces():
+    chain, X, y = fitted_chain()
+    raw = [0.1, 0.5, 0.7, 0.9]
+    before = list(chain.calibrator(np.array(raw)))
+    chain.fit(X, y)
+    assert list(chain.calibrator(np.array(raw))) == before
+
+
+def test_a_call_during_a_refit_still_uses_the_calibrator():
+    chain, X, y = fitted_chain()
+    chain.calibrator = lambda raw: raw * 0  # nothing clears the bar
+    seen = []
+
+    class Asks(Lookup):
+        async def _scores(self, query):
+            if not seen:
+                seen.append(None)
+                seen.append(await chain.acall(X[1]))
+            return await super()._scores(query)
+
+    chain.routers[0] = Asks(chain.routers[0].lookup)
+    chain.fit(X, y)
+
+    assert seen[1].name is None
+
+
+def test_a_failed_fit_keeps_a_chains_calibrator():
+    chain, X, y = fitted_chain()
+    before = chain.calibrator
+    chain.routers = [Canned({})]
+    with pytest.raises(ValueError):
+        chain.fit(X, y)
+    assert chain.calibrator is before
