@@ -104,6 +104,12 @@ class FittableMixin:
     def fit(self, routes: list[Route]):
         pass
 
+    def _fit_version(self, texts: list[str]) -> int | None:
+        """a number to raise when a release makes `fit` give a different model for these
+        texts, so an index filled by an older release is encoded again. None for texts
+        whose model hasn't changed: their stored rows stay valid."""
+        return None
+
 
 class AsymmetricDenseMixin:
     def encode_queries(self, docs: List[str]) -> List[List[float]]:
