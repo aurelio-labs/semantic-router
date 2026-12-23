@@ -7,6 +7,9 @@ route. pinecone-local stores records but scores dense values only, so on Pinecon
 tests check the writes, not the routing.
 """
 
+import asyncio
+import string
+
 import pytest
 
 from semantic_router.encoders import DenseEncoder, TfidfEncoder
@@ -402,3 +405,58 @@ def test_retrying_a_remove_whose_marking_failed_part_way_still_marks_first(
     assert {r.name for r in fresh.routes} == {"existing", "new"}
     assert fresh("zebra").name == "existing"
     assert fresh("apple").name == "new"
+
+
+def ascii_punctuation_only(mocker):
+    """TF-IDF as releases up to 1.4.1 fitted it: other punctuation stays on the word"""
+    mocker.patch.object(
+        TfidfEncoder,
+        "_preprocess",
+        lambda self, doc: doc.lower().translate(
+            str.maketrans("", "", string.punctuation)
+        ),
+    )
+    mocker.patch.object(TfidfEncoder, "_fit_version", lambda self, texts: None)
+
+
+BOOKS = Route(name="books", utterances=["a “novel”", "the novel"])
+CHAT = Route(name="chat", utterances=["hello zebra", "quiet…"])
+
+
+@pytest.mark.parametrize("marked", [True, False], ids=["marked", "unmarked"])
+def test_an_index_with_unicode_punctuation_from_an_older_release_is_encoded_once(
+    index_cls, make_index, mocker, marked
+):
+    index = make_index(index_cls)
+    ascii_punctuation_only(mocker)
+    if not marked:
+        unfingerprinted(mocker)
+    build([BOOKS, CHAT], index)
+    mocker.stopall()
+    add = mocker.spy(index_cls, "add")
+
+    router = build([], reopen(index, make_index))
+
+    # the word ids moved: every row is written again, once
+    assert add.call_count == 1
+    assert sorted(add.call_args.kwargs["routes"]) == ["books", "books", "chat", "chat"]
+    if routes_sparse(router):
+        for query, name in [("novel", "books"), ("zebra", "chat"), ("quiet", "chat")]:
+            scores = asyncio.run(router._scores(query))
+            assert max(scores, key=lambda n: scores[n]) == name
+    build([], reopen(index, make_index))
+    assert add.call_count == 1
+
+
+def test_an_index_with_ascii_punctuation_from_an_older_release_is_not_rewritten(
+    index_cls, make_index, mocker
+):
+    index = make_index(index_cls)
+    ascii_punctuation_only(mocker)
+    build([Route(name="existing", utterances=["zebra, (ok)?"]), APPLE], index)
+    mocker.stopall()
+    add = mocker.spy(index_cls, "add")
+
+    build([], reopen(index, make_index))
+
+    assert add.call_count == 0

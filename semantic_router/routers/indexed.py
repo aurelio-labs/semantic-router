@@ -82,10 +82,20 @@ def _record_metadata(route: Route, sparse_fit: str | None = None) -> dict:
     return meta
 
 
+def _fit_version(encoder: SparseEncoder, routes: list[Route]) -> int | None:
+    if not isinstance(encoder, FittableMixin):
+        return None
+    return encoder._fit_version([str(u) for r in routes for u in r.utterances])
+
+
 def _fit_fingerprint(encoder: SparseEncoder, routes: list[Route]) -> str:
     texts = sorted(str(u) for route in routes for u in route.utterances)
     kind = f"{type(encoder).__module__}.{type(encoder).__qualname__}"
-    return hashlib.sha256(json.dumps([kind, texts]).encode("utf-8")).hexdigest()
+    key: list = [kind, texts]
+    # only when there is one, so the marks of unaffected indexes stay as they were
+    if (version := _fit_version(encoder, routes)) is not None:
+        key.append(version)
+    return hashlib.sha256(json.dumps(key).encode("utf-8")).hexdigest()
 
 
 def _held(stored: dict[str, Route], route: Route) -> bool:
@@ -245,7 +255,8 @@ class IndexedRouter(BaseRouter):
         fit; rows whose fingerprints differ from each other or from the current fit
         are rewritten too, so a reopen repairs a write that failed part way (an
         index with no fingerprints at all, written before they existed, is trusted
-        until its next full rewrite stamps it). ids are
+        until its next full rewrite stamps it, unless the encoder now fits its corpus
+        differently). ids are
         deterministic, so nothing is deleted, and a failed encode leaves the index as
         it was.
         """
@@ -263,7 +274,7 @@ class IndexedRouter(BaseRouter):
         # rows written before fingerprints existed carry none: trust them as before
         # rather than re-encode a whole index on upgrade. from then on a mixed or
         # changed mark means a write failed part way
-        legacy = marks == {None}
+        legacy = marks == {None} and _fit_version(self.sparse_encoder, corpus) is None
         stale = grows or (not legacy and marks != {fingerprint})
         held = {r.name: r for r in stored}
         merged = {r.name: r for r in corpus}
