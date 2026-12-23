@@ -3,6 +3,34 @@ title: Changelog
 description: What changed in each Semantic Router release.
 ---
 
+### v1.5.0
+
+`1.5.0` has three fixes, and each can change which route you get:
+
+- **You use the Euclidean or Manhattan metric** on Pinecone, Qdrant or Postgres: the right route now wins, but scores change, so set your thresholds again.
+- **You combine routers with `Chain` or `Merge`** and set different thresholds in them: the threshold of the router that answered now counts.
+- **You use `TfidfEncoder`** on text with curly quotes, dashes, or Arabic or other non-ASCII punctuation: the index is encoded again once.
+
+If none of these is you, there's nothing to change in code written for `1.4.1`.
+
+#### Fix: The closest route wins on distance metrics
+
+- With `euclidean` or `manhattan`, `PineconeIndex`, `QdrantIndex` and `PostgresIndex` returned the distance as the score, so the least similar route won. A distance `d` now comes back as `1 / (1 + d)`, as `MongoDbIndex` already did: an exact match scores 1, and a higher score is always a better match. (Pinecone has no Manhattan metric.) ([#898](https://github.com/aurelio-labs/semantic-router/issues/898), [#899](https://github.com/aurelio-labs/semantic-router/pull/899))
+- **What to do:** if you use either metric, set `confidence_threshold` again on your router and routes, and call `fit()` again if the router is calibrated. Stored vectors don't change, so there's no index to rebuild. Cosine and dot product scores stay the same.
+- `QdrantIndex` and `PineconeIndex` score by the metric the stored index was created with, even if you open it with another `metric`. `QdrantIndex` makes one extra request for this, on its first query. An async `PineconeIndex` given a `host` and `dimensions` makes one too; if Pinecone won't say, it logs a warning and uses the `metric` you passed.
+
+#### Fix: TF-IDF removes punctuation in every script
+
+- `TfidfEncoder` used to remove only ASCII punctuation, so `الكتاب؟` and `الكتاب` counted as different words, and so did `“novel”` and `novel`. It now removes all Unicode punctuation. ([#894](https://github.com/aurelio-labs/semantic-router/pull/894))
+- A hybrid index with such punctuation in its utterances is encoded again once, dense and sparse, the first time a `1.5.0` router opens it. Without that, its stored rows would no longer match the queries. Other indexes open with no writes. If several processes share an affected index, upgrade them together: `1.4.1` would encode it back.
+
+#### Fix: The answering router's threshold counts in a `Chain`
+
+- `Chain` and `Merge` looked thresholds up in their first router. A `Chain` could drop a route that a later router had accepted, or return one it had rejected. ([#822](https://github.com/aurelio-labs/semantic-router/issues/822), [#903](https://github.com/aurelio-labs/semantic-router/pull/903))
+- In a `Chain`, a route now has to clear its own threshold in the router that answered, else that router's, else the chain's.
+- In a `Merge`, a route has to clear its own threshold, whichever router sets it (the highest wins), else the merge's. The routers' own `confidence_threshold`s aren't used, as before.
+- A `threshold` you pass with a call still wins over all of these.
+
 ### v1.4.1
 
 `1.4.1` fixes five bugs in local routing, saved router files, the Bedrock encoder, and the Pinecone and Qdrant indexes. There's nothing to change in code written for `1.4.0`.
