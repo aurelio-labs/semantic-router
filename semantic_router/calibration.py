@@ -46,17 +46,33 @@ def _platt(s: np.ndarray, y: np.ndarray) -> dict[str, list[float]]:
     # platt's smoothed targets stop a thin class pinning the curve at 0 or 1
     n_pos, n_neg = y.sum(), y.size - y.sum()
     t = np.where(y > 0.5, (n_pos + 1) / (n_pos + 2), 1 / (n_neg + 2))
-    a, b = 1.0, -float(s.mean())
+    # fit on standardised scores and map the line back. newton from a=1 on the raw
+    # scores saturates every p once they spread over more than a few units (summed
+    # scores, dot products of unnormalised vectors), and then never converges
+    mu, sd = float(s.mean()), float(s.std())
+    sd = sd if sd > 0 else 1.0
+    z = (s - mu) / sd
+
+    def loss(a: float, b: float) -> float:
+        m = a * z + b
+        return float(np.sum(np.logaddexp(0, m) - t * m))
+
+    a, b = 1.0, 0.0
     for _ in range(50):
-        # newton on the convex log-loss of p = sigmoid(a*s + b)
-        p = 1 / (1 + np.exp(-(a * s + b)))
+        # newton on the convex log-loss of p = sigmoid(a*z + b)
+        p = 1 / (1 + np.exp(-(a * z + b)))
         w = p * (1 - p) + 1e-9
-        g = np.array([np.sum((p - t) * s), np.sum(p - t)])
-        h = np.array([[np.sum(w * s * s), np.sum(w * s)], [np.sum(w * s), np.sum(w)]])
+        g = np.array([np.sum((p - t) * z), np.sum(p - t)])
+        h = np.array([[np.sum(w * z * z), np.sum(w * z)], [np.sum(w * z), np.sum(w)]])
         step = np.linalg.solve(h + 1e-9 * np.eye(2), g)
+        # halve a step that overshoots, so the loss never goes up
+        before = loss(a, b)
+        while loss(a - step[0], b - step[1]) > before and np.abs(step).max() > 1e-12:
+            step = step / 2
         a, b = a - step[0], b - step[1]
         if np.abs(step).max() < 1e-8:
             break
+    a, b = a / sd, b - a * mu / sd
     if a <= 0:
         # a falling curve would rank a weaker match above a stronger one. on these points
         # the score doesn't predict a right answer, so say the base rate for every score
