@@ -8,7 +8,7 @@ description: What changed in each Semantic Router release.
 `1.5.0` has three fixes, and each can change which route you get:
 
 - **You use the Euclidean or Manhattan metric** on Pinecone, Qdrant or Postgres: the right route now wins, but scores change, so set your thresholds again.
-- **You combine routers with `Chain` or `Merge`** and set different thresholds in them: the threshold of the router that answered now counts.
+- **You combine routers with `Chain` or `Merge`** and set different thresholds in them: a `Chain` now uses the threshold of the router that answered, and a `Merge` the highest threshold set on each route.
 - **You use `TfidfEncoder`** on text with curly quotes, dashes, or Arabic or other non-ASCII punctuation: the index is encoded again once.
 
 If none of these is you, there's nothing to change in code written for `1.4.1`.
@@ -17,7 +17,7 @@ If none of these is you, there's nothing to change in code written for `1.4.1`.
 
 - With `euclidean` or `manhattan`, `PineconeIndex`, `QdrantIndex` and `PostgresIndex` returned the distance as the score, so the least similar route won. A distance `d` now comes back as `1 / (1 + d)`, as `MongoDbIndex` already did: an exact match scores 1, and a higher score is always a better match. (Pinecone has no Manhattan metric.) ([#898](https://github.com/aurelio-labs/semantic-router/issues/898), [#899](https://github.com/aurelio-labs/semantic-router/pull/899))
 - **What to do:** if you use either metric, set `confidence_threshold` again on your router and routes, and call `fit()` again if the router is calibrated. Stored vectors don't change, so there's no index to rebuild. Cosine and dot product scores stay the same.
-- `QdrantIndex` and `PineconeIndex` score by the metric the stored index was created with, even if you open it with another `metric`. `QdrantIndex` makes one extra request for this, on its first query. An async `PineconeIndex` given a `host` and `dimensions` makes one too; if Pinecone won't say, it logs a warning and uses the `metric` you passed.
+- `QdrantIndex` and `PineconeIndex` score by the metric the stored index was created with, even if you open it with another `metric`. `QdrantIndex` makes one extra request for this, on its first query. An async `PineconeIndex` given a `host` and `dimensions` looks the metric up on its first query. If it can't, it logs a warning and uses the `metric` you passed; after a temporary failure, the next query tries again.
 
 #### Fix: TF-IDF removes punctuation in every script
 
