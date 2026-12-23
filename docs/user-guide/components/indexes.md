@@ -115,6 +115,10 @@ index = MongoDbIndex(
 
 Atlas makes new records searchable a moment after they're written, so `add` waits until they are (up to `sync_timeout`, 30 seconds by default). For local development, the `mongodb/mongodb-atlas-local` Docker image supports the same vector search.
 
+## Metrics
+
+`PineconeIndex`, `QdrantIndex`, `PostgresIndex` and `MongoDbIndex` take a `metric`. Whichever you pick, a higher score is a better match: a Euclidean or Manhattan distance `d` comes back as `1 / (1 + d)`, so an exact match scores 1.
+
 ## Sharing an index
 
 Because the index holds the routes, several routers can share one. To connect to an index that's already filled, pass it without `routes`: the router reads them from the index.

@@ -1,4 +1,5 @@
 import hashlib
+import math
 import os
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union, overload
 
@@ -13,6 +14,7 @@ from semantic_router.index.base import (
     BaseIndex,
     IndexConfig,
     check_records,
+    distance_to_score,
 )
 from semantic_router.schema import SparseEmbedding
 from semantic_router.utils.logger import logger
@@ -304,6 +306,19 @@ class PineconeIndex(BaseIndex):
                 return self.client.Index(name, host=per_index_host)
         return self.client.Index(name)
 
+    def _read_metric(self, metric: Any) -> None:
+        """Take the metric from the index itself. It is fixed when the index is created,
+        so an existing index may not use the one passed here."""
+        if isinstance(metric, str):
+            self.metric = metric
+
+    def _scores(self, matches: Any) -> List[float]:
+        """The score per match, higher is better. A euclidean index returns the squared
+        distance, lowest best."""
+        if self.metric == "euclidean":
+            return [distance_to_score(math.sqrt(max(m["score"], 0))) for m in matches]
+        return [m["score"] for m in matches]
+
     def _calculate_index_host(self):
         """Normalize self.index_host into a fully-qualified URL.
 
@@ -414,7 +429,9 @@ class PineconeIndex(BaseIndex):
         if self.index is not None and self.host == "":
             # Get the data-plane host from describe; normalize scheme based on
             # whether we're talking to the local emulator (http) or cloud (https).
-            self.index_host = self.client.describe_index(self.index_name).host
+            desc = self.client.describe_index(self.index_name)
+            self._read_metric(getattr(desc, "metric", None))
+            self.index_host = desc.host
             if self.index_host:
                 if str(self.index_host).startswith("http"):
                     self.host = str(self.index_host)
@@ -484,6 +501,7 @@ class PineconeIndex(BaseIndex):
                     and index_ready
                 ):
                     # if the index is ready, we return it
+                    self._read_metric(index_stats.get("metric"))
                     self.index_host = index_stats["host"]
                     self._calculate_index_host()
                     self.host = self.index_host
@@ -507,6 +525,7 @@ class PineconeIndex(BaseIndex):
             else:
                 # if the index exists, we return it
                 index_stats = await self._async_describe_index(self.index_name)
+                self._read_metric(index_stats.get("metric"))
                 self.index_host = index_stats["host"]
                 self._calculate_index_host()
                 self.host = self.index_host
@@ -852,7 +871,7 @@ class PineconeIndex(BaseIndex):
             include_metadata=True,
             namespace=self.namespace,
         )
-        scores = [result["score"] for result in results["matches"]]
+        scores = self._scores(results["matches"])
         route_names = [result["metadata"]["sr_route"] for result in results["matches"]]
         if return_utterances:
             utterances = [
@@ -941,7 +960,7 @@ class PineconeIndex(BaseIndex):
             top_k=top_k,
             include_metadata=True,
         )
-        scores = [result["score"] for result in results["matches"]]
+        scores = self._scores(results["matches"])
         route_names = [result["metadata"]["sr_route"] for result in results["matches"]]
         if return_utterances:
             utterances = [

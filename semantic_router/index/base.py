@@ -30,6 +30,15 @@ def _takes_utterances(search: Callable) -> bool:
     return any(p.name == "return_utterances" or p.kind is p.VAR_KEYWORD for p in params)
 
 
+def distance_to_score(distance: float) -> float:
+    """turn a distance (0 is an exact match) into a score where higher is better.
+
+    1 at distance 0, falling towards 0. It stays above 0, the score a route gets when
+    none of its utterances is a hit, so a far hit still ranks above no hit.
+    """
+    return 1 / (1 + distance)
+
+
 # Reserved record metadata keys. Every key starting with ``sr_`` belongs to semantic
 # router: ``sr_route`` and ``sr_utterance`` identify a record, and the route-level
 # fields ride on every record of a route so the index alone can rebuild each Route.

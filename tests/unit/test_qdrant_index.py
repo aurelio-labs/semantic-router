@@ -14,6 +14,7 @@ from semantic_router.index.qdrant import (
     SR_ROUTE_PAYLOAD_KEY,
     QdrantIndex,
 )
+from semantic_router.schema import Metric
 
 DIMS = 4
 
@@ -287,6 +288,30 @@ class TestQuery:
         assert len(scores) == 2
         assert len(routes) == 2
 
+    @pytest.mark.parametrize("stored", list(Metric), ids=lambda m: m.value)
+    @pytest.mark.parametrize("passed", list(Metric), ids=lambda m: m.value)
+    def test_scores_follow_the_metric_of_the_collection(
+        self, stored, passed, shared_pair
+    ):
+        writer, reader = shared_pair(None), shared_pair(None)
+        writer.metric, reader.metric = stored, passed
+        vecs = rand_vecs(2)
+        writer.add(vecs, ["r1", "r2"], ["a", "b"])
+
+        scores, routes = reader.query(vector=np.array(vecs[0]), top_k=2)
+
+        assert max(zip(scores, routes)) == (pytest.approx(1.0, abs=1e-3), "r1")
+
+    def test_a_recreated_collection_is_scored_by_its_new_metric(self):
+        idx = make_index()
+        vecs = rand_vecs(2)
+        for metric in (Metric.EUCLIDEAN, Metric.COSINE, Metric.MANHATTAN):
+            idx.metric = metric
+            idx.add(vecs, ["r1", "r2"], ["a", "b"])
+            scores, routes = idx.query(vector=np.array(vecs[0]), top_k=2)
+            assert routes[int(np.argmax(scores))] == "r1"
+            idx.delete_index()
+
     def test_query_scoped_to_namespace(self, shared_pair):
         idx_a = shared_pair("org-a")
         idx_b = shared_pair("org-b")
@@ -385,6 +410,24 @@ class TestAsync:
         scores, routes = await idx.aquery(vector=np.array(rand_vecs(1)[0]), top_k=2)
         assert len(scores) == 2
         assert len(routes) == 2
+
+    @pytest.mark.asyncio
+    async def test_aquery_scores_by_the_metric_of_the_collection(self):
+        idx = make_index()
+        idx.metric = Metric.EUCLIDEAN
+        vecs = rand_vecs(2)
+        idx.add(vecs, ["r1", "r2"], ["a", "b"])
+        # a server's async client, answered by the in-memory one
+        idx.metric = Metric.COSINE
+        idx.aclient = MagicMock()
+        idx.aclient.query_points = AsyncMock(side_effect=idx.client.query_points)
+        idx.aclient.get_collection = AsyncMock(side_effect=idx.client.get_collection)
+
+        for _ in range(2):
+            scores, routes = await idx.aquery(vector=np.array(vecs[0]), top_k=2)
+            assert routes[int(np.argmax(scores))] == "r1"
+        # the metric is read once, not on every query
+        idx.aclient.get_collection.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_aadd_injects_namespace_payload(self):
