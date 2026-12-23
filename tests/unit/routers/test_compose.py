@@ -247,6 +247,29 @@ def test_a_fitted_chain_judges_a_routers_bar_on_that_routers_confidence():
     assert choice.name == "b" and choice.confidence == 0.05
 
 
+def test_a_fitted_chain_returns_the_router_it_stopped_at():
+    # the chain stops at the first router, as 0.8 clears its 0.7 on that router's
+    # confidence; its calibrator lowering that to 0.6 must not drop the answer
+    first = Canned({"a": 0.8, "b": 0.1})
+    second = Canned({"a": 0.0, "b": 0.9})
+    chain = Chain(routers=[first, second], confidence_threshold=0.7)
+    chain.calibrator = lambda raw: raw * 0.75
+
+    choice = chain("q")
+
+    assert choice.name == "a" and choice.confidence == pytest.approx(0.6)
+    assert second.calls == 0
+
+
+def test_a_fitted_chain_judges_its_bar_on_the_last_routers_confidence():
+    # the last router answers below the chain's bar; a calibrator raising the
+    # confidence over the bar must not let the route through
+    chain = Chain(routers=[Canned({"b": 0.5})], confidence_threshold=0.7)
+    chain.calibrator = lambda raw: raw * 1.6
+
+    assert chain("q").name is None
+
+
 def test_merge_uses_the_highest_threshold_set_on_a_route():
     low, high = Barred({"d": 0.8}, bar=0.3), Barred({"d": 0.8}, bar=0.9)
     for routers in ([low, high], [high, low], [Canned({"d": 0.8}), high]):

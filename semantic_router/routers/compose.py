@@ -45,6 +45,21 @@ class Chain(BaseRouter):
     def calibrated(self) -> bool:
         return all(r.calibrated for r in self.routers)
 
+    def _verdict(
+        self,
+        router: BaseRouter,
+        raw: dict[str, float],
+        probs: dict[str, float],
+        name: str,
+    ) -> bool | None:
+        # the route's bar in the router that answered, else the chain's, both judged
+        # on that router's confidence. The verdict travels with the scores, so a
+        # chain's own calibrator can't judge the chain's bar a second time.
+        cleared = router._clears(raw, probs, name)
+        if cleared is None and self.confidence_threshold is not None:
+            cleared = probs[name] >= self.confidence_threshold
+        return cleared
+
     async def _scores(self, query: str) -> dict[str, float]:
         return (await self._scores_many([query]))[0]
 
@@ -81,10 +96,9 @@ class Chain(BaseRouter):
                 # the top route by raw score: a calibrator never reorders
                 top = max(raw, key=raw.__getitem__)
                 # the top route's own bar, else this router's, else the chain's
-                cleared = r._clears(raw, probs, top)
+                cleared = self._verdict(r, raw, probs, top)
                 if cleared is None:
-                    bar = self.confidence_threshold
-                    cleared = bar is None or probs[top] >= bar
+                    cleared = True
                 if r is self.routers[-1] or cleared:
                     # in raw-score order, so routes the calibrator ties keep their order
                     order = sorted(raw, key=raw.__getitem__, reverse=True)
@@ -94,7 +108,7 @@ class Chain(BaseRouter):
                             cleared={
                                 n: ok
                                 for n in order
-                                if (ok := r._clears(raw, probs, n)) is not None
+                                if (ok := self._verdict(r, raw, probs, n)) is not None
                             },
                         ),
                         matched_utterances=res.matched_utterances,
