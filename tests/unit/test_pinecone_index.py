@@ -137,6 +137,34 @@ async def test_init_async_index_uses_the_index_after_creating_it(status):
     assert idx.host.endswith("test-1a2b.svc.pinecone.io")
 
 
+@pytest.mark.asyncio
+async def test_init_async_index_takes_the_metric_of_an_index_created_meanwhile():
+    described = (200, {"host": "h.pinecone.io", "dimension": 3, "metric": "euclidean"})
+    idx = await _init_async(NO_INDEXES, NOT_FOUND, (409, {}), described)
+    assert idx.metric == "euclidean"
+
+
+@pytest.mark.asyncio
+async def test_aquery_reads_the_metric_once_and_keeps_its_own_when_it_cannot():
+    idx = PineconeIndex.model_construct(
+        index_name="i",
+        base_url="https://api.pinecone.io",
+        region="us-east-1",
+        metric="euclidean",
+        dimensions=2,
+        host="https://h.pinecone.io",
+    )
+    describe = AsyncMock(return_value={"status": 403, "error": {}})
+    with (
+        patch.object(PineconeIndex, "_async_describe_index", describe),
+        patch.object(PineconeIndex, "_async_query", AsyncMock(return_value=MATCHES)),
+    ):
+        for _ in range(2):
+            got, _routes = await idx.aquery(vector=np.array([1.0, 0.0]))
+            assert got.tolist() == [1.0, 0.25]
+    describe.assert_awaited_once()
+
+
 # Pinecone scores a euclidean index by squared distance, lowest best
 MATCHES = {
     "matches": [
@@ -160,7 +188,10 @@ def _described(metric: str) -> dict:
 @pytest.mark.parametrize(
     "stored, scores", [("euclidean", [1.0, 0.25]), ("cosine", [0.0, 9.0])]
 )
-def test_query_scores_by_the_metric_of_the_index(stored, scores, passed, monkeypatch):
+@pytest.mark.parametrize("host", ["", "https://h.pinecone.io"], ids=["", "host"])
+def test_query_scores_by_the_metric_of_the_index(
+    stored, scores, passed, host, monkeypatch
+):
     monkeypatch.setenv("PINECONE_API_BASE_URL", "https://api.pinecone.io")
     monkeypatch.delenv("PINECONE_INDEX_NAME", raising=False)
     client = MagicMock()
@@ -168,18 +199,20 @@ def test_query_scores_by_the_metric_of_the_index(stored, scores, passed, monkeyp
     client.describe_index.return_value = SimpleNamespace(**_described(stored))
     client.Index.return_value.query.return_value = MATCHES
     with patch.object(PineconeIndex, "_initialize_client", return_value=client):
-        idx = PineconeIndex(api_key="k", index_name="i", metric=passed)
+        idx = PineconeIndex(api_key="k", index_name="i", metric=passed, host=host)
 
     got, routes = idx.query(vector=np.array([1.0, 0.0]))
 
     assert got.tolist() == scores
     assert routes == ["exact", "far"]
     assert idx.metric == stored
+    assert idx.host == "https://h.pinecone.io"
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("host", ["", "https://h.pinecone.io"], ids=["", "host"])
 @pytest.mark.parametrize("listed, dimensions", [(True, None), (True, 2), (False, 2)])
-async def test_aquery_scores_by_the_metric_of_the_index(listed, dimensions):
+async def test_aquery_scores_by_the_metric_of_the_index(listed, dimensions, host):
     idx = PineconeIndex.model_construct(
         index_name="i",
         base_url="https://api.pinecone.io",
@@ -187,7 +220,7 @@ async def test_aquery_scores_by_the_metric_of_the_index(listed, dimensions):
         metric="dotproduct",
         dimensions=dimensions,
         namespace="",
-        host="",
+        host=host,
     )
     indexes = {"indexes": [{"name": "i"}] if listed else []}
     with (

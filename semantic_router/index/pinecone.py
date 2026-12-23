@@ -139,6 +139,8 @@ class PineconeIndex(BaseIndex):
     index_host: Optional[str] = "http://localhost:5080"
     init_async_index: bool = False
     _using_local_emulator: bool = False
+    # whether `metric` has been taken from the stored index
+    _metric_read: bool = False
 
     def __init__(
         self,
@@ -311,6 +313,12 @@ class PineconeIndex(BaseIndex):
         so an existing index may not use the one passed here."""
         if isinstance(metric, str):
             self.metric = metric
+        else:
+            logger.warning(
+                f"[PineconeIndex] Could not read the metric of index {self.index_name}; "
+                f"scoring its matches as {self.metric}."
+            )
+        self._metric_read = True
 
     def _scores(self, matches: Any) -> List[float]:
         """The score per match, higher is better. A euclidean index returns the squared
@@ -372,6 +380,7 @@ class PineconeIndex(BaseIndex):
         :type force_create: bool, optional
         """
         dimensions_given = self.dimensions is not None
+        opening = self.index is None
         if self.index is None:
             index_exists = self.client.has_index(name=self.index_name)
             if dimensions_given and not index_exists:
@@ -426,13 +435,14 @@ class PineconeIndex(BaseIndex):
                     )
         else:
             index = self.index
-        if self.index is not None and self.host == "":
-            # Get the data-plane host from describe; normalize scheme based on
-            # whether we're talking to the local emulator (http) or cloud (https).
+        if self.index is not None and (opening or self.host == ""):
             desc = self.client.describe_index(self.index_name)
             self._read_metric(getattr(desc, "metric", None))
-            self.index_host = desc.host
-            if self.index_host:
+            # Get the data-plane host from describe; normalize scheme based on
+            # whether we're talking to the local emulator (http) or cloud (https).
+            if self.host == "":
+                self.index_host = desc.host
+            if self.host == "" and self.index_host:
                 if str(self.index_host).startswith("http"):
                     self.host = str(self.index_host)
                 elif self._using_local_emulator:
@@ -517,6 +527,8 @@ class PineconeIndex(BaseIndex):
                     )
                     # Proceed without readiness loop; caller will handle transient errors if any
                     index_stats = await self._async_describe_index(self.index_name)
+                    # on a conflict, another process created it, maybe with another metric
+                    self._read_metric(index_stats.get("metric"))
                     if index_stats.get("host"):
                         self.index_host = index_stats["host"]
                         self._calculate_index_host()
@@ -937,6 +949,10 @@ class PineconeIndex(BaseIndex):
         """
         if not (await self.ais_ready()):
             raise ValueError("Async index is not initialized.")
+        if not self._metric_read:
+            # given a host and dimensions, an async index is ready without a describe
+            described = await self._async_describe_index(self.index_name)
+            self._read_metric(described.get("metric"))
         query_vector_list = vector.tolist()
         if route_filter is not None:
             filter_query = {"sr_route": {"$in": route_filter}}
@@ -980,6 +996,7 @@ class PineconeIndex(BaseIndex):
         # a recreated index gets a new data-plane host
         self.index = None
         self.host = ""
+        self._metric_read = False
 
     # __ASYNC CLIENT METHODS__
     async def adelete_index(self):
@@ -999,6 +1016,7 @@ class PineconeIndex(BaseIndex):
                     raise Exception(f"Failed to delete index: {response.status}", res)
         self.index = None
         self.host = ""
+        self._metric_read = False
         return res
 
     async def _async_query(
