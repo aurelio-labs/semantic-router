@@ -569,3 +569,15 @@ def test_an_in_memory_index_that_overrides_query_works_async(matches):
     )
     assert len(result) == 2  # it can't return utterances, so it doesn't
     assert list(result[1]) == ["a"]
+
+
+def test_len_and_describe_count_only_the_namespace(shared_pair):
+    tenant_a, tenant_b = shared_pair("a"), shared_pair("b")
+    tenant_a.add(embeddings=rand_vecs(1), routes=["r"], utterances=["x"])
+    tenant_b.add(embeddings=rand_vecs(2), routes=["r", "r"], utterances=["y", "z"])
+
+    assert len(tenant_a) == tenant_a.describe().vectors == 1
+    assert len(tenant_b) == tenant_b.describe().vectors == 2
+    # without a namespace the whole collection is counted
+    everything = shared_pair(None)
+    assert len(everything) == everything.describe().vectors == 3

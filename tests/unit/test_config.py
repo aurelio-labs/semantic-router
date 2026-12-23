@@ -482,3 +482,28 @@ def test_non_ascii_utterances_round_trip_on_a_non_utf8_locale(
     assert "Łukasz ✨" in path.read_bytes().decode("utf-8")
     loaded = load_router(path=path)
     assert loaded.routes[0].utterances == utterances
+
+
+@pytest.mark.parametrize("fmt", ["yaml", "json"])
+def test_a_litellm_encoder_round_trips(fmt, tmp_path, monkeypatch, mocker):
+    from semantic_router.encoders import LiteLLMEncoder
+
+    monkeypatch.setenv("MISTRAL_API_KEY", "mistral-env-SECRET")
+    mocker.patch("semantic_router.encoders.litellm._import_litellm")
+    mocker.patch.object(LiteLLMEncoder, "encode_documents", fake_embed)
+    mocker.patch.object(LiteLLMEncoder, "encode_queries", fake_embed)
+
+    router = IndexedRouter(
+        encoder=LiteLLMEncoder(name="mistral/mistral-embed"),
+        routes=ROUTES,
+        index=LocalIndex(),
+    )
+    cfg = to_config(router)
+    assert cfg.encoder.type == "litellm"
+    assert cfg.encoder.name == "mistral/mistral-embed"
+
+    loaded = load_router(path=save(router, tmp_path, fmt))
+    assert isinstance(loaded.encoder, LiteLLMEncoder)
+    assert loaded.encoder.type == "mistral"
+    assert loaded.encoder.name == "mistral-embed"
+    assert to_config(loaded) == cfg

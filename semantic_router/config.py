@@ -460,7 +460,12 @@ def _encoder_config(encoder: DenseEncoder | SparseEncoder) -> EncoderConfig:
             f"{type(encoder).__name__} can't be saved to a file. a file rebuilds its "
             f"encoder with AutoEncoder, which builds: {', '.join(supported)}"
         )
-    return EncoderConfig(type=kind.value, name=encoder.name)
+    name = (
+        f"{encoder.type}/{encoder.name}"
+        if isinstance(encoder, LiteLLMEncoder)
+        else encoder.name
+    )
+    return EncoderConfig(type=kind.value, name=name)
 
 
 def _build_encoder(cfg: EncoderConfig) -> DenseEncoder | SparseEncoder:

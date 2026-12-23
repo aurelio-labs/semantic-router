@@ -150,7 +150,11 @@ class HybridLocalIndex(LocalIndex):
             # the caller scales the query by its dense weight (alpha), and dividing by
             # the query's norm would cancel that weight
             index_norm = norm(self.index, axis=1)
-            sim_d = np.squeeze(np.dot(self.index, xq_d.T)) / index_norm
+            dot_d = np.dot(self.index, xq_d.T).reshape(index_norm.shape)
+            # a zero row would divide to NaN and rank above every real match
+            sim_d = np.divide(
+                dot_d, index_norm, out=np.zeros(dot_d.shape), where=index_norm != 0
+            )
             # calculate sparse vec similarity
             sim_s = np.array(self._sparse_index_dot_product(xq_s))
             total_sim = sim_d + sim_s
