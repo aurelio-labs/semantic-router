@@ -47,7 +47,7 @@ For each query, the Chain:
 1. Asks `fast` to score the routes.
 2. Takes `fast`'s top route and compares its confidence to that route's bar: the route's `confidence_threshold`, else `fast`'s, else the Chain's own.
 3. If it clears the bar, answers from `fast`. `smart` never runs.
-4. Otherwise moves on to `smart`. The last router always answers.
+4. Otherwise moves on to `smart`. The last router always answers, and only the routes that clear their bar are returned.
 
 Measured with an OpenAI encoder and Jev, a confident query that stopped at the index took 265 ms at p50; an ambiguous one that fell through to Jev took 610 ms. Only the traffic that needs the decision model pays for it.
 
@@ -84,7 +84,14 @@ A Chain can't do what a Merge does: it never combines answers. And a Merge never
 
 ## Thresholds, calibration and nesting
 
-`Chain` and `Merge` take a `confidence_threshold` like any router. It applies to the final answer, and in a Chain it's also the fallback bar for routers without one of their own.
+`Chain` and `Merge` take a `confidence_threshold` like any router. A threshold set lower down comes first:
+
+| | Which threshold a route has to clear |
+|---|---|
+| Chain | The route's own in the router that answered, else that router's, else the Chain's |
+| Merge | The route's own (the highest, if the routers set different ones), else the Merge's |
+
+A Merge doesn't use its routers' own `confidence_threshold`: those are meant for one router's confidence, not the mean of several. In both, a `threshold` you pass with a call wins over all of these.
 
 A Chain or Merge reports `calibrated=True` only when every router in it is calibrated. You can also `fit()` the whole composition on labelled queries, like any router.
 
