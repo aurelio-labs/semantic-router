@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import json
 import math
 import os
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union, overload
@@ -323,20 +324,23 @@ class PineconeIndex(BaseIndex):
 
     async def _aread_metric(self) -> None:
         """Read the metric for a query, which must go through even if this can't."""
+        body = None
         try:
-            described = await self._async_describe_index(self.index_name)
-        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-            # maybe a passing failure: the next query tries again
+            status, text = await self._async_get_index(self.index_name, timeout=5)
+            reason = f"HTTP {status}"
+            passing = status >= 500 or status in (408, 429)
+            if status == 200:
+                body = json.loads(text)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+            reason, passing = repr(e), True
+        if passing:
+            # the next query tries again
             logger.warning(
-                f"[PineconeIndex] Could not reach Pinecone to read the metric of index "
-                f"{self.index_name} ({e!r}); scoring its matches as {self.metric}."
+                f"[PineconeIndex] Could not read the metric of index {self.index_name} "
+                f"({reason}); scoring this query's matches as {self.metric}."
             )
             return
-        except ValueError:  # an answer that isn't JSON, such as a plain-text denial
-            described = None
-        self._read_metric(
-            described.get("metric") if isinstance(described, dict) else None
-        )
+        self._read_metric(body.get("metric") if isinstance(body, dict) else None)
 
     def _scores(self, matches: Any) -> List[float]:
         """The score per match, higher is better. A euclidean index returns the squared
@@ -1254,12 +1258,25 @@ class PineconeIndex(BaseIndex):
         :param name: The name of the index to describe.
         :type name: str
         """
-        async with aiohttp.ClientSession() as session:
+        _, text = await self._async_get_index(name)
+        return json.loads(text) if text.strip() else None
+
+    async def _async_get_index(
+        self, name: str, timeout: float | None = None
+    ) -> Tuple[int, str]:
+        """The status and body of Pinecone's answer about an index.
+
+        :param timeout: Seconds to wait, aiohttp's default (5 minutes) if None.
+        """
+        kwargs: dict = {}
+        if timeout is not None:
+            kwargs["timeout"] = aiohttp.ClientTimeout(total=timeout)
+        async with aiohttp.ClientSession(**kwargs) as session:
             async with session.get(
                 f"{self.base_url}/indexes/{name}",
                 headers=self.headers,
             ) as response:
-                return await response.json(content_type=None)
+                return response.status, await response.text()
 
     async def _resolve_async_index_host(self, apc) -> Optional[str]:
         """Resolve the per-index data-plane host for async operations.

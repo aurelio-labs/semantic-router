@@ -148,34 +148,41 @@ async def test_init_async_index_takes_the_metric_of_an_index_created_meanwhile()
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "answer, requests",
+    "answer, asks_again",
     [
-        ({"return_value": {"status": 403, "error": {}}}, 1),
-        ({"side_effect": json.JSONDecodeError("Expecting value", "Forbidden", 0)}, 1),
+        ((403, '{"status": 403, "error": {}}'), False),
+        ((403, "Forbidden"), False),
         # a passing failure is tried again on the next query
-        ({"side_effect": aiohttp.ClientConnectionError()}, 2),
-        ({"side_effect": asyncio.TimeoutError()}, 2),
+        ((503, '{"status": 503, "error": {}}'), True),
+        ((503, "Service Unavailable"), True),
+        ((429, "Too Many Requests"), True),
+        ((200, "<html>"), True),
+        (aiohttp.ClientConnectionError(), True),
+        (asyncio.TimeoutError(), True),
     ],
-    ids=["denied", "plain text", "unreachable", "timeout"],
+    ids=str,
 )
-async def test_aquery_goes_through_when_the_metric_cannot_be_read(answer, requests):
+async def test_aquery_goes_through_when_the_metric_cannot_be_read(answer, asks_again):
     idx = PineconeIndex.model_construct(
         index_name="i",
         base_url="https://api.pinecone.io",
         region="us-east-1",
-        metric="euclidean",
+        metric="dotproduct",
         dimensions=2,
         host="https://h.pinecone.io",
     )
-    describe = AsyncMock(**answer)
+    get = AsyncMock(side_effect=[answer, (200, json.dumps(_described("euclidean")))])
     with (
-        patch.object(PineconeIndex, "_async_describe_index", describe),
+        patch.object(PineconeIndex, "_async_get_index", get),
         patch.object(PineconeIndex, "_async_query", AsyncMock(return_value=MATCHES)),
     ):
-        for _ in range(2):
-            got, _routes = await idx.aquery(vector=np.array([1.0, 0.0]))
-            assert got.tolist() == [1.0, 0.25]
-    assert describe.await_count == requests
+        got = [(await idx.aquery(vector=np.array([1.0, 0.0])))[0] for _ in range(3)]
+
+    assert got[0].tolist() == [0.0, 9.0]
+    assert got[1].tolist() == got[2].tolist()
+    assert got[1].tolist() == ([1.0, 0.25] if asks_again else [0.0, 9.0])
+    assert get.await_count == (2 if asks_again else 1)
+    assert get.await_args.kwargs["timeout"] <= 10
 
 
 # Pinecone scores a euclidean index by squared distance, lowest best
@@ -242,8 +249,8 @@ async def test_aquery_scores_by_the_metric_of_the_index(listed, dimensions, host
         ),
         patch.object(
             PineconeIndex,
-            "_async_describe_index",
-            AsyncMock(return_value=_described("euclidean")),
+            "_async_get_index",
+            AsyncMock(return_value=(200, json.dumps(_described("euclidean")))),
         ),
         patch.object(PineconeIndex, "_async_query", AsyncMock(return_value=MATCHES)),
     ):
