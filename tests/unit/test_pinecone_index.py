@@ -1,8 +1,12 @@
-"""Unit tests for PineconeIndex async requests — uses a local HTTP server."""
+"""Unit tests for PineconeIndex: async requests (a local HTTP server) and scores."""
 
+import asyncio
 import json
-from unittest.mock import AsyncMock, patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
+import numpy as np
 import pytest
 from aiohttp import web
 
@@ -133,3 +137,130 @@ async def test_init_async_index_uses_the_index_after_creating_it(status):
     described = (200, {"host": "test-1a2b.svc.pinecone.io", "dimension": 3})
     idx = await _init_async(NO_INDEXES, NOT_FOUND, (status, {}), described)
     assert idx.host.endswith("test-1a2b.svc.pinecone.io")
+
+
+@pytest.mark.asyncio
+async def test_init_async_index_takes_the_metric_of_an_index_created_meanwhile():
+    described = (200, {"host": "h.pinecone.io", "dimension": 3, "metric": "euclidean"})
+    idx = await _init_async(NO_INDEXES, NOT_FOUND, (409, {}), described)
+    assert idx.metric == "euclidean"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer, asks_again",
+    [
+        ((403, '{"status": 403, "error": {}}'), False),
+        ((403, "Forbidden"), False),
+        # a passing failure is tried again on the next query
+        ((503, '{"status": 503, "error": {}}'), True),
+        ((503, "Service Unavailable"), True),
+        ((429, "Too Many Requests"), True),
+        ((200, "<html>"), True),
+        ((200, "{}"), True),
+        ((200, '{"metric": null}'), True),
+        ((200, '{"metric": ""}'), True),
+        ((200, "null"), True),
+        (aiohttp.ClientConnectionError(), True),
+        (asyncio.TimeoutError(), True),
+    ],
+    ids=str,
+)
+async def test_aquery_goes_through_when_the_metric_cannot_be_read(answer, asks_again):
+    idx = PineconeIndex.model_construct(
+        index_name="i",
+        base_url="https://api.pinecone.io",
+        region="us-east-1",
+        metric="dotproduct",
+        dimensions=2,
+        host="https://h.pinecone.io",
+    )
+    get = AsyncMock(side_effect=[answer, (200, json.dumps(_described("euclidean")))])
+    with (
+        patch.object(PineconeIndex, "_async_get_index", get),
+        patch.object(PineconeIndex, "_async_query", AsyncMock(return_value=MATCHES)),
+    ):
+        got = [(await idx.aquery(vector=np.array([1.0, 0.0])))[0] for _ in range(3)]
+
+    assert got[0].tolist() == [0.0, 9.0]
+    assert got[1].tolist() == got[2].tolist()
+    assert got[1].tolist() == ([1.0, 0.25] if asks_again else [0.0, 9.0])
+    assert get.await_count == (2 if asks_again else 1)
+    assert get.await_args.kwargs["timeout"] <= 10
+
+
+# Pinecone scores a euclidean index by squared distance, lowest best
+MATCHES = {
+    "matches": [
+        {"score": 0.0, "metadata": {"sr_route": "exact", "sr_utterance": "a"}},
+        {"score": 9.0, "metadata": {"sr_route": "far", "sr_utterance": "b"}},
+    ]
+}
+
+
+def _described(metric: str) -> dict:
+    return {
+        "name": "i",
+        "metric": metric,
+        "dimension": 2,
+        "host": "h.pinecone.io",
+        "status": {"ready": True},
+    }
+
+
+@pytest.mark.parametrize("passed", ["dotproduct", "euclidean"])
+@pytest.mark.parametrize(
+    "stored, scores", [("euclidean", [1.0, 0.25]), ("cosine", [0.0, 9.0])]
+)
+@pytest.mark.parametrize("host", ["", "https://h.pinecone.io"], ids=["", "host"])
+def test_query_scores_by_the_metric_of_the_index(
+    stored, scores, passed, host, monkeypatch
+):
+    monkeypatch.setenv("PINECONE_API_BASE_URL", "https://api.pinecone.io")
+    monkeypatch.delenv("PINECONE_INDEX_NAME", raising=False)
+    client = MagicMock()
+    client.has_index.return_value = True
+    client.describe_index.return_value = SimpleNamespace(**_described(stored))
+    client.Index.return_value.query.return_value = MATCHES
+    with patch.object(PineconeIndex, "_initialize_client", return_value=client):
+        idx = PineconeIndex(api_key="k", index_name="i", metric=passed, host=host)
+
+    got, routes = idx.query(vector=np.array([1.0, 0.0]))
+
+    assert got.tolist() == scores
+    assert routes == ["exact", "far"]
+    assert idx.metric == stored
+    assert idx.host == "https://h.pinecone.io"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("host", ["", "https://h.pinecone.io"], ids=["", "host"])
+@pytest.mark.parametrize("listed, dimensions", [(True, None), (True, 2), (False, 2)])
+async def test_aquery_scores_by_the_metric_of_the_index(listed, dimensions, host):
+    idx = PineconeIndex.model_construct(
+        index_name="i",
+        base_url="https://api.pinecone.io",
+        region="us-east-1",
+        metric="dotproduct",
+        dimensions=dimensions,
+        namespace="",
+        host=host,
+    )
+    indexes = {"indexes": [{"name": "i"}] if listed else []}
+    with (
+        patch.object(
+            PineconeIndex, "_async_list_indexes", AsyncMock(return_value=indexes)
+        ),
+        patch.object(
+            PineconeIndex,
+            "_async_get_index",
+            AsyncMock(return_value=(200, json.dumps(_described("euclidean")))),
+        ),
+        patch.object(PineconeIndex, "_async_query", AsyncMock(return_value=MATCHES)),
+    ):
+        got, _, utterances = await idx.aquery(
+            vector=np.array([1.0, 0.0]), return_utterances=True
+        )
+
+    assert got.tolist() == [1.0, 0.25]
+    assert utterances == ["a", "b"]

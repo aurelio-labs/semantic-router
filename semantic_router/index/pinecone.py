@@ -1,4 +1,7 @@
+import asyncio
 import hashlib
+import json
+import math
 import os
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union, overload
 
@@ -13,6 +16,7 @@ from semantic_router.index.base import (
     BaseIndex,
     IndexConfig,
     check_records,
+    distance_to_score,
 )
 from semantic_router.schema import SparseEmbedding
 from semantic_router.utils.logger import logger
@@ -119,6 +123,10 @@ class PineconeRecord(BaseModel):
         return d
 
 
+# what Pinecone can score an index by
+_METRICS = ("cosine", "dotproduct", "euclidean")
+
+
 class PineconeIndex(BaseIndex):
     index_prefix: str = "semantic-router--"
     api_key: Optional[str] = None
@@ -137,6 +145,8 @@ class PineconeIndex(BaseIndex):
     index_host: Optional[str] = "http://localhost:5080"
     init_async_index: bool = False
     _using_local_emulator: bool = False
+    # whether `metric` has been taken from the stored index
+    _metric_read: bool = False
 
     def __init__(
         self,
@@ -304,6 +314,51 @@ class PineconeIndex(BaseIndex):
                 return self.client.Index(name, host=per_index_host)
         return self.client.Index(name)
 
+    def _read_metric(self, metric: Any) -> None:
+        """Take the metric from the index itself. It is fixed when the index is created,
+        so an existing index may not use the one passed here."""
+        if metric in _METRICS:
+            self.metric = metric
+        else:
+            logger.warning(
+                f"[PineconeIndex] Could not read the metric of index {self.index_name}; "
+                f"scoring its matches as {self.metric}."
+            )
+        self._metric_read = True
+
+    async def _aread_metric(self) -> None:
+        """Read the metric for a query, which must go through even if this can't."""
+        metric = None
+        try:
+            status, text = await self._async_get_index(self.index_name, timeout=5)
+            reason = f"HTTP {status}"
+            if status == 200:
+                metric = json.loads(text)["metric"]
+        except (
+            aiohttp.ClientError,
+            asyncio.TimeoutError,
+            ValueError,
+            KeyError,
+            TypeError,
+        ) as e:
+            status, reason = 0, repr(e)
+        refused = 400 <= status < 500 and status not in (408, 429)
+        if refused or metric in _METRICS:
+            self._read_metric(metric)
+            return
+        # anything else may pass, so the next query tries again
+        logger.warning(
+            f"[PineconeIndex] Could not read the metric of index {self.index_name} "
+            f"({reason}); scoring this query's matches as {self.metric}."
+        )
+
+    def _scores(self, matches: Any) -> List[float]:
+        """The score per match, higher is better. A euclidean index returns the squared
+        distance, lowest best."""
+        if self.metric == "euclidean":
+            return [distance_to_score(math.sqrt(max(m["score"], 0))) for m in matches]
+        return [m["score"] for m in matches]
+
     def _calculate_index_host(self):
         """Normalize self.index_host into a fully-qualified URL.
 
@@ -357,6 +412,7 @@ class PineconeIndex(BaseIndex):
         :type force_create: bool, optional
         """
         dimensions_given = self.dimensions is not None
+        opening = self.index is None
         if self.index is None:
             index_exists = self.client.has_index(name=self.index_name)
             if dimensions_given and not index_exists:
@@ -411,11 +467,14 @@ class PineconeIndex(BaseIndex):
                     )
         else:
             index = self.index
-        if self.index is not None and self.host == "":
+        if self.index is not None and (opening or self.host == ""):
+            desc = self.client.describe_index(self.index_name)
+            self._read_metric(getattr(desc, "metric", None))
             # Get the data-plane host from describe; normalize scheme based on
             # whether we're talking to the local emulator (http) or cloud (https).
-            self.index_host = self.client.describe_index(self.index_name).host
-            if self.index_host:
+            if self.host == "":
+                self.index_host = desc.host
+            if self.host == "" and self.index_host:
                 if str(self.index_host).startswith("http"):
                     self.host = str(self.index_host)
                 elif self._using_local_emulator:
@@ -484,6 +543,7 @@ class PineconeIndex(BaseIndex):
                     and index_ready
                 ):
                     # if the index is ready, we return it
+                    self._read_metric(index_stats.get("metric"))
                     self.index_host = index_stats["host"]
                     self._calculate_index_host()
                     self.host = self.index_host
@@ -499,6 +559,8 @@ class PineconeIndex(BaseIndex):
                     )
                     # Proceed without readiness loop; caller will handle transient errors if any
                     index_stats = await self._async_describe_index(self.index_name)
+                    # on a conflict, another process created it, maybe with another metric
+                    self._read_metric(index_stats.get("metric"))
                     if index_stats.get("host"):
                         self.index_host = index_stats["host"]
                         self._calculate_index_host()
@@ -507,6 +569,7 @@ class PineconeIndex(BaseIndex):
             else:
                 # if the index exists, we return it
                 index_stats = await self._async_describe_index(self.index_name)
+                self._read_metric(index_stats.get("metric"))
                 self.index_host = index_stats["host"]
                 self._calculate_index_host()
                 self.host = self.index_host
@@ -852,7 +915,7 @@ class PineconeIndex(BaseIndex):
             include_metadata=True,
             namespace=self.namespace,
         )
-        scores = [result["score"] for result in results["matches"]]
+        scores = self._scores(results["matches"])
         route_names = [result["metadata"]["sr_route"] for result in results["matches"]]
         if return_utterances:
             utterances = [
@@ -918,6 +981,9 @@ class PineconeIndex(BaseIndex):
         """
         if not (await self.ais_ready()):
             raise ValueError("Async index is not initialized.")
+        if not self._metric_read:
+            # given a host and dimensions, an async index is ready without a describe
+            await self._aread_metric()
         query_vector_list = vector.tolist()
         if route_filter is not None:
             filter_query = {"sr_route": {"$in": route_filter}}
@@ -941,7 +1007,7 @@ class PineconeIndex(BaseIndex):
             top_k=top_k,
             include_metadata=True,
         )
-        scores = [result["score"] for result in results["matches"]]
+        scores = self._scores(results["matches"])
         route_names = [result["metadata"]["sr_route"] for result in results["matches"]]
         if return_utterances:
             utterances = [
@@ -961,6 +1027,7 @@ class PineconeIndex(BaseIndex):
         # a recreated index gets a new data-plane host
         self.index = None
         self.host = ""
+        self._metric_read = False
 
     # __ASYNC CLIENT METHODS__
     async def adelete_index(self):
@@ -980,6 +1047,7 @@ class PineconeIndex(BaseIndex):
                     raise Exception(f"Failed to delete index: {response.status}", res)
         self.index = None
         self.host = ""
+        self._metric_read = False
         return res
 
     async def _async_query(
@@ -1200,12 +1268,25 @@ class PineconeIndex(BaseIndex):
         :param name: The name of the index to describe.
         :type name: str
         """
-        async with aiohttp.ClientSession() as session:
+        _, text = await self._async_get_index(name)
+        return json.loads(text) if text.strip() else None
+
+    async def _async_get_index(
+        self, name: str, timeout: float | None = None
+    ) -> Tuple[int, str]:
+        """The status and body of Pinecone's answer about an index.
+
+        :param timeout: Seconds to wait, aiohttp's default (5 minutes) if None.
+        """
+        kwargs: dict = {}
+        if timeout is not None:
+            kwargs["timeout"] = aiohttp.ClientTimeout(total=timeout)
+        async with aiohttp.ClientSession(**kwargs) as session:
             async with session.get(
                 f"{self.base_url}/indexes/{name}",
                 headers=self.headers,
             ) as response:
-                return await response.json(content_type=None)
+                return response.status, await response.text()
 
     async def _resolve_async_index_host(self, apc) -> Optional[str]:
         """Resolve the per-index data-plane host for async operations.

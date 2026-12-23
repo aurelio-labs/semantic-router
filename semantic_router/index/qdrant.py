@@ -10,6 +10,7 @@ from semantic_router.index.base import (
     BaseIndex,
     IndexConfig,
     check_records,
+    distance_to_score,
 )
 from semantic_router.schema import Metric, SparseEmbedding
 from semantic_router.utils.logger import logger
@@ -108,6 +109,8 @@ class QdrantIndex(BaseIndex):
     client: Any = Field(default=None, exclude=True)
     aclient: Any = Field(default=None, exclude=True)
     _collection_initialized: bool = PrivateAttr(default=False)
+    # whether the collection scores by distance, lowest best; None until read from it
+    _by_distance: Optional[bool] = PrivateAttr(default=None)
 
     def __init__(self, **kwargs):
         if "location" not in kwargs and any(
@@ -527,7 +530,11 @@ class QdrantIndex(BaseIndex):
             with_payload=True,
             query_filter=filter,
         )
-        scores = [result.score for result in results.points]
+        if self._by_distance is None:
+            self._by_distance = self._uses_distance(
+                self.client.get_collection(self.index_name)
+            )
+        scores = self._scores(results.points, by_distance=self._by_distance)
         route_names = [
             result.payload[SR_ROUTE_PAYLOAD_KEY] for result in results.points
         ]
@@ -623,7 +630,11 @@ class QdrantIndex(BaseIndex):
             with_payload=True,
             query_filter=filter,
         )
-        scores = [result.score for result in results.points]
+        if self._by_distance is None:
+            self._by_distance = self._uses_distance(
+                await self.aclient.get_collection(self.index_name)
+            )
+        scores = self._scores(results.points, by_distance=self._by_distance)
         route_names = [
             result.payload[SR_ROUTE_PAYLOAD_KEY] for result in results.points
         ]
@@ -643,6 +654,25 @@ class QdrantIndex(BaseIndex):
         """
         self.client.delete_collection(self.index_name)
         self._collection_initialized = False
+        self._by_distance = None
+
+    @staticmethod
+    def _uses_distance(collection: Any) -> bool:
+        """Whether a collection scores by distance. Its metric is fixed when it is
+        created, so an index opened with another ``metric`` still gets its scores."""
+        from qdrant_client.models import Distance
+
+        return collection.config.params.vectors.distance in (
+            Distance.EUCLID,
+            Distance.MANHATTAN,
+        )
+
+    @staticmethod
+    def _scores(points: List[Any], by_distance: bool) -> List[float]:
+        """The score per hit, higher is better."""
+        if by_distance:
+            return [distance_to_score(point.score) for point in points]
+        return [point.score for point in points]
 
     def convert_metric(self, metric: Metric):
         """Convert the metric to a Qdrant distance metric.
@@ -717,6 +747,7 @@ class QdrantIndex(BaseIndex):
 
         await self.aclient.delete_collection(self.index_name)
         self._collection_initialized = False
+        self._by_distance = None
 
     async def ais_ready(self) -> bool:
         """Checks if the index is ready to be used asynchronously."""
