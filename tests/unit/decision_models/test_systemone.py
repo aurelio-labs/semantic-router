@@ -1,5 +1,7 @@
 import asyncio
 import json
+import multiprocessing
+import os
 
 import pytest
 
@@ -287,6 +289,90 @@ def test_sync_calls_reuse_one_session_across_calls(server):
     assert r("third").name == "billing"
     assert hits["n"] == 4  # one 429 + three answers, all over the same pooled session
     assert model._session is not None and not model._session.closed
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
+@pytest.mark.filterwarnings("ignore:This process:DeprecationWarning")  # 3.12+ on fork
+def test_a_forked_child_can_call_and_close_without_breaking_the_parent(server):
+    url, hits = server
+    model = local_jev(url)
+    r = DecisionRouter(model=model, routes=ROUTES)
+    r("first")  # a pooled connection on the shared loop, which the child inherits
+
+    def call():
+        assert r("in the child").name == "billing"
+
+    # close() with no call first, and a call, each in its own fork
+    for target in (r.close, call):
+        child = multiprocessing.get_context("fork").Process(target=target)
+        child.start()
+        child.join(30)
+        hung = child.is_alive()
+        if hung:
+            child.kill()
+            child.join()
+        assert not hung and child.exitcode == 0
+    before = hits["n"]
+    # the parent's connection still works: no timeout, so no retry
+    assert r("second").name == "billing"
+    assert hits["n"] == before + 1
+    r.close()
+
+
+class _InheritedLoop(asyncio.AbstractEventLoop):
+    # stands in for uvloop's loop: after a fork it still says it is running and can't be
+    # marked closed, but nothing runs it in the child, so scheduling on it can only fail
+    def __init__(self):
+        self.scheduled = 0
+
+    def is_running(self):
+        return True
+
+    def is_closed(self):
+        return False
+
+    def get_debug(self):
+        return False
+
+    def call_soon_threadsafe(self, *args, **kwargs):
+        self.scheduled += 1
+        raise RuntimeError("nothing runs this loop in the child")
+
+
+class _InheritedSession:
+    closed = False
+
+    async def close(self):
+        raise AssertionError("an inherited session must not be closed from the child")
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
+@pytest.mark.filterwarnings("ignore:This process:DeprecationWarning")  # 3.12+ on fork
+def test_a_forked_child_drops_the_inherited_session_on_close(server):
+    url, _ = server
+    model = local_jev(url)
+    loop = _InheritedLoop()
+    model._session, model._loop = _InheritedSession(), loop
+
+    def close_sync():
+        model.close()
+        assert model._session is None and loop.scheduled == 0
+
+    def close_async():
+        asyncio.run(model.aclose())
+        assert model._session is None and loop.scheduled == 0
+
+    for target in (close_sync, close_async):
+        child = multiprocessing.get_context("fork").Process(target=target)
+        child.start()
+        child.join(30)
+        hung = child.is_alive()
+        if hung:
+            child.kill()
+            child.join()
+        assert not hung and child.exitcode == 0
+    # the parent still owns its session
+    assert model._session is not None and loop.scheduled == 0
 
 
 def test_close_after_async_calls_on_an_idle_loop_returns(server):
