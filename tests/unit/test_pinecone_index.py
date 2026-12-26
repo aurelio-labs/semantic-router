@@ -264,3 +264,31 @@ async def test_aquery_scores_by_the_metric_of_the_index(listed, dimensions, host
 
     assert got.tolist() == [1.0, 0.25]
     assert utterances == ["a", "b"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "namespace, namespaces, count",
+    [
+        ("", {}, 0),
+        ("a", {"b": {"vector_count": 2}}, 0),
+        ("a", {"a": {"vector_count": 1}, "b": {"vector_count": 2}}, 1),
+        (None, {}, 0),
+        (None, {"": {"vector_count": 3}, "b": {"vector_count": 2}}, 3),
+    ],
+)
+async def test_counts_the_vectors_of_the_namespace(namespace, namespaces, count):
+    stats = {"dimension": 3, "namespaces": namespaces}
+    idx = PineconeIndex.model_construct(namespace=namespace)
+    idx.index = MagicMock()
+    idx.index.describe_index_stats.return_value = stats
+
+    assert len(idx) == count
+    assert idx.describe().vectors == count
+    with (
+        patch.object(PineconeIndex, "ais_ready", AsyncMock(return_value=True)),
+        patch.object(
+            PineconeIndex, "_async_describe_index_stats", AsyncMock(return_value=stats)
+        ),
+    ):
+        assert await idx.alen() == count
