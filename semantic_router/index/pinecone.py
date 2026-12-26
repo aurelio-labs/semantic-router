@@ -823,7 +823,7 @@ class PineconeIndex(BaseIndex):
             return IndexConfig(
                 type=self.type,
                 dimensions=stats["dimension"],
-                vectors=stats["namespaces"][self.namespace]["vector_count"],
+                vectors=self._vector_count(stats),
             )
         else:
             return IndexConfig(
@@ -1428,6 +1428,19 @@ class PineconeIndex(BaseIndex):
             id: getattr(vec, "metadata", None) or {} for id, vec in data.vectors.items()
         }
 
+    def _vector_count(self, stats) -> int:
+        """The number of vectors in the index's namespace.
+
+        Pinecone reports the default namespace as "" and leaves out namespaces that
+        hold no vectors.
+
+        :param stats: The response of describe_index_stats.
+        :return: The number of vectors in the namespace.
+        :rtype: int
+        """
+        namespace_stats = stats["namespaces"].get(self.namespace or "")
+        return namespace_stats["vector_count"] if namespace_stats else 0
+
     def __len__(self):
         """Returns the total number of vectors in the index. If the index is not initialized
         returns 0.
@@ -1438,13 +1451,7 @@ class PineconeIndex(BaseIndex):
         if self.index is None:
             logger.warning("Index is not initialized, returning 0")
             return 0
-        namespace_stats = self.index.describe_index_stats()["namespaces"].get(
-            self.namespace
-        )
-        if namespace_stats:
-            return namespace_stats["vector_count"]
-        else:
-            return 0
+        return self._vector_count(self.index.describe_index_stats())
 
     async def alen(self):
         """Async version of __len__. Returns the total number of vectors in the index.
@@ -1457,12 +1464,7 @@ class PineconeIndex(BaseIndex):
             logger.warning("Index is not ready, returning 0")
             return 0
 
-        namespace_stats = await self._async_describe_index_stats()
-        if namespace_stats and "namespaces" in namespace_stats:
-            ns_stats = namespace_stats["namespaces"].get(self.namespace)
-            if ns_stats:
-                return ns_stats["vector_count"]
-        return 0
+        return self._vector_count(await self._async_describe_index_stats())
 
     async def _async_describe_index_stats(self):
         """Async version of describe_index_stats.
