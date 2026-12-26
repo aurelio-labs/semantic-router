@@ -82,7 +82,7 @@ def _record_metadata(route: Route, sparse_fit: str | None = None) -> dict:
     return meta
 
 
-def _fit_version(encoder: SparseEncoder, routes: list[Route]) -> int | None:
+def _fit_version(encoder: SparseEncoder, routes: list[Route]) -> int | list | None:
     if not isinstance(encoder, FittableMixin):
         return None
     return encoder._fit_version([str(u) for r in routes for u in r.utterances])
