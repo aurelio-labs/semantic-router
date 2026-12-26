@@ -79,6 +79,87 @@ def hybrid_query(index: HybridLocalIndex, dense, sparse: dict, alpha: float):
 
 
 class TestHybridLocalIndex:
+    @pytest.mark.parametrize("as_embedding", [True, False])
+    def test_query_preserves_sparse_score_and_hit_alignment(self, as_embedding):
+        rng = np.random.default_rng(515)
+        dense = rng.normal(size=(30, 8))
+        compact = [
+            SparseEmbedding.from_dict(
+                {
+                    int(key): value
+                    for key, value in zip(rng.permutation(12)[:i], rng.normal(size=i))
+                }
+            )
+            for i in range(11)
+        ]
+        sparse_rows = [compact[i % len(compact)] for i in range(len(dense))]
+        names = [f"route-{i}" for i in range(len(dense))]
+        texts = [str(i) for i in range(len(dense))]
+        index = HybridLocalIndex()
+        index.add(dense.tolist(), names, texts, sparse_embeddings=sparse_rows)
+        query = rng.normal(size=dense.shape[1]) * 0.7
+        weights = compact[5].to_dict()
+
+        expected = np.dot(dense, query) / np.linalg.norm(dense, axis=1)
+        for i, row in enumerate(sparse_rows):
+            a, b = weights, row.to_dict()
+            if len(a) > len(b):
+                a, b = b, a
+            expected[i] += sum(a[key] * b.get(key, 0) for key in a)
+        picks = np.argpartition(expected, -5)[-5:]
+
+        scores, routes, utterances = index.query(
+            query,
+            sparse_vector=compact[5] if as_embedding else weights,
+            return_utterances=True,
+        )
+        np.testing.assert_array_equal(scores, expected[picks])
+        assert routes == [names[i] for i in picks]
+        assert utterances == [texts[i] for i in picks]
+
+    @pytest.mark.asyncio
+    async def test_empty_index_sparse_query_and_single_zero_norm(self):
+        index = HybridLocalIndex()
+        dense = np.array([1.0, 0.0])
+        scores, routes, utterances = await index.aquery(
+            dense, sparse_vector={}, return_utterances=True
+        )
+        assert scores.size == 0
+        assert routes == utterances == []
+
+        index.add(
+            [[0.0, 0.0]],
+            ["a"],
+            ["one"],
+            sparse_embeddings=[SparseEmbedding.from_dict({})],
+        )
+        with np.errstate(invalid="ignore"):
+            scores, routes, utterances = await index.aquery(
+                dense, sparse_vector={}, return_utterances=True
+            )
+        assert scores.shape == (1,)
+        assert np.isnan(scores[0])
+        assert routes == ["a"]
+        assert utterances == ["one"]
+
+    def test_query_preserves_missing_nonfinite_product(self):
+        index = hybrid_index()
+        with np.errstate(invalid="ignore"):
+            scores, _ = index.query(
+                np.array([0.0, 0.0]),
+                sparse_vector=SparseEmbedding.from_dict({99: np.inf}),
+                top_k=3,
+            )
+        assert np.isnan(scores).all()
+
+    def test_rejects_mismatched_sparse_rows_and_dense_query(self):
+        index = hybrid_index()
+        with pytest.raises(ValueError, match="sparse_embeddings length"):
+            index.add([[1.0, 0.0]], ["a"], ["one"], sparse_embeddings=[])
+        assert len(index) == 3
+        with pytest.raises(ValueError, match="not aligned"):
+            index.query(np.ones(3), sparse_vector={})
+
     def test_alpha_weights_the_dense_side(self):
         index = hybrid_index()
         low = hybrid_query(index, [1.0, 0.0], {1: 1.0}, alpha=0.2)

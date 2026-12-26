@@ -8,6 +8,7 @@ from semantic_router.encoders import DenseEncoder
 from semantic_router.index import LocalIndex
 from semantic_router.route import Route
 from semantic_router.routers import BaseRouter, Chain, IndexedRouter, Merge
+from semantic_router.schema import SparseEmbedding
 
 # each keyword owns an axis, so "refund" is near "charged" and far from "crash"
 AXES = {
@@ -109,6 +110,44 @@ def test_hybrid_router_rebuilds_sparse_index_on_add():
     assert r("i want a refund").name == "billing"
     assert r("can i call a human").name == "support"
     assert len(r.index) == 8
+
+
+@pytest.mark.parametrize(
+    "keys,dtype",
+    [
+        (np.arange(15), np.float64),
+        (np.arange(16), np.float64),
+        (np.r_[-0.0, np.arange(1, 24)], np.float64),
+        (np.r_[np.arange(20), 9.8, 2, 7], np.float64),
+        (np.arange(24) + 0.5, np.float64),
+        (np.arange(24), np.float32),
+        (np.arange(24) + 2.0**53, np.float64),
+        (np.array([]), np.float64),
+    ],
+)
+@pytest.mark.asyncio
+async def test_sparse_query_scaling_keeps_backend_format(router, mocker, keys, dtype):
+    weights = np.resize([0.0, -0.0, 0.1, -0.2], keys.size)
+    compact = np.column_stack((keys, weights)).astype(dtype)
+    sparse = SparseEmbedding.from_compact_array(compact.copy())
+    legacy = SparseEmbedding.from_dict(
+        {key: value * (1 - router.alpha) for key, value in sparse.to_dict().items()}
+    )
+    aquery = mocker.patch.object(
+        LocalIndex, "aquery", return_value=(np.array([0.5]), ["billing"])
+    )
+
+    result = await router._query([1.0, 0.0, 0.0], sparse)
+
+    weighted = aquery.await_args.kwargs["sparse_vector"]
+    assert type(weighted) is SparseEmbedding
+    assert weighted.embedding.dtype == legacy.embedding.dtype
+    np.testing.assert_array_equal(weighted.embedding, legacy.embedding)
+    np.testing.assert_array_equal(
+        np.signbit(weighted.embedding), np.signbit(legacy.embedding)
+    )
+    np.testing.assert_array_equal(sparse.embedding, compact)
+    assert result.scores["billing"] == 0.5
 
 
 def test_sync_call_from_inside_the_router_loop_fails_loudly(router):

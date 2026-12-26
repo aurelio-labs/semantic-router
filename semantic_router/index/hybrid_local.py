@@ -1,3 +1,5 @@
+from itertools import repeat
+from operator import mul
 from typing import Any, Dict, List, Literal, Optional, Tuple, overload
 
 import numpy as np
@@ -66,6 +68,10 @@ class HybridLocalIndex(LocalIndex):
         # switch vecs to ensure first is smallest for more efficiency
         if len(vec_a) > len(vec_b):
             vec_a, vec_b = vec_b, vec_a
+        if type(vec_a) is dict and type(vec_b) is dict:
+            # Read each value directly and keep the existing product and sum order,
+            # including multiplication by zero for missing keys.
+            return sum(map(mul, vec_a.values(), map(vec_b.get, vec_a, repeat(0))))
         return sum(vec_a[i] * vec_b.get(i, 0) for i in vec_a)
 
     def _sparse_index_dot_product(self, vec_a: dict[int, float]) -> list[float]:
