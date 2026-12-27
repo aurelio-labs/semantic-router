@@ -111,6 +111,23 @@ def test_hybrid_router_rebuilds_sparse_index_on_add():
     assert len(r.index) == 8
 
 
+def test_hybrid_scores_do_not_depend_on_the_length_of_the_embeddings():
+    from semantic_router.encoders import TfidfEncoder
+
+    class LongEncoder(FakeEncoder):
+        def __call__(self, docs):
+            return [[10 * x for x in v] for v in super().__call__(docs)]
+
+    # alpha 1.0 is dense only, so it must score like a dense router: a cosine
+    dense = IndexedRouter(LongEncoder(), ROUTES)("refund crash", limit=None)
+    hybrid = IndexedRouter(
+        LongEncoder(), ROUTES, sparse_encoder=TfidfEncoder(), alpha=1.0
+    )("refund crash", limit=None)
+    assert {c.name: c.confidence for c in hybrid} == pytest.approx(
+        {c.name: c.confidence for c in dense}
+    )
+
+
 def test_sync_call_from_inside_the_router_loop_fails_loudly(router):
     from semantic_router.routers import base
 
