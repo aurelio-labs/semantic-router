@@ -1432,12 +1432,14 @@ class PineconeIndex(BaseIndex):
         """The number of vectors in the index's namespace.
 
         Pinecone reports the default namespace as "" and leaves out namespaces that
-        hold no vectors.
+        hold no vectors, or the whole map when none do.
 
         :param stats: The response of describe_index_stats.
         :return: The number of vectors in the namespace.
         :rtype: int
         """
+        if not stats or "namespaces" not in stats:
+            return 0
         namespace_stats = stats["namespaces"].get(self.namespace or "")
         return namespace_stats["vector_count"] if namespace_stats else 0
 

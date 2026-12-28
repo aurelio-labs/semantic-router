@@ -270,6 +270,7 @@ async def test_aquery_scores_by_the_metric_of_the_index(listed, dimensions, host
 @pytest.mark.parametrize(
     "namespace, namespaces, count",
     [
+        ("", None, 0),
         ("", {}, 0),
         ("a", {"b": {"vector_count": 2}}, 0),
         ("a", {"a": {"vector_count": 1}, "b": {"vector_count": 2}}, 1),
@@ -278,7 +279,9 @@ async def test_aquery_scores_by_the_metric_of_the_index(listed, dimensions, host
     ],
 )
 async def test_counts_the_vectors_of_the_namespace(namespace, namespaces, count):
-    stats = {"dimension": 3, "namespaces": namespaces}
+    stats = {"dimension": 3}
+    if namespaces is not None:
+        stats["namespaces"] = namespaces
     idx = PineconeIndex.model_construct(namespace=namespace)
     idx.index = MagicMock()
     idx.index.describe_index_stats.return_value = stats
