@@ -162,3 +162,33 @@ def test_adding_a_route_again_can_clear_its_threshold():
     )
     r.add(ROUTES[0])
     assert r("charged twice").name == "billing"
+
+
+def test_async_add_replaces_a_route():
+    r = DecisionRouter(model=FakeModel(), routes=ROUTES)
+    billing = Route(name="billing", description="new")
+    asyncio.run(r.aadd(billing))
+    assert r.routes == [billing, ROUTES[1]]
+
+
+def test_the_last_route_with_a_name_in_a_list_wins():
+    r = DecisionRouter(model=FakeModel(), routes=ROUTES[1:])
+    old, new = (Route(name="billing", description=d) for d in ("old", "new"))
+    r.add([old, new])
+    assert r.routes == [ROUTES[1], new]
+
+
+def test_replacing_a_route_refits_on_the_labels_fit_was_given():
+    model = RawScores(table=TABLE)
+    r = DecisionRouter(model=model, routes=ROUTES)
+    r.fit(X=list(TABLE), y=["billing", "technical", None])
+    before, fit_data = r.calibrator, r._fit_data
+    model.calls.clear()
+    billing = Route(name="billing", description="new")
+    r.add(billing)
+    assert r.routes == [billing, ROUTES[1]]
+    assert r.calibrator is not None and r.calibrator is not before
+    assert r._fit_data == fit_data
+    [(_, queries, questions)] = model.calls
+    assert queries == list(TABLE)
+    assert questions["route"]["criteria"]["billing"] == "new"
