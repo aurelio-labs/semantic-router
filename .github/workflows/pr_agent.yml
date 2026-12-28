@@ -1,5 +1,7 @@
 on:
   pull_request:
+    # the agent skips lock files, then fails because it has nothing left to review
+    paths-ignore: [uv.lock]
   issue_comment:
 jobs:
   pr_agent_job:
