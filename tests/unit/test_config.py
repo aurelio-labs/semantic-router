@@ -20,9 +20,16 @@ from semantic_router.decision_models import (
     NaceDecisionModel,
     TypeSafeDecisionModel,
 )
-from semantic_router.encoders import DenseEncoder, OpenAIEncoder, TfidfEncoder
+from semantic_router.encoders import (
+    AzureOpenAIEncoder,
+    BM25Encoder,
+    DenseEncoder,
+    OpenAIEncoder,
+    TfidfEncoder,
+)
 from semantic_router.index import LocalIndex, PostgresIndex, QdrantIndex
 from semantic_router.schema import Metric
+from semantic_router.tokenizers import PretrainedTokenizer
 
 # each keyword owns an axis, so "refund" is near "charged" and far from "crash"
 AXES = {"refund": 0, "charged": 0, "crash": 1, "error": 1}
@@ -419,6 +426,78 @@ def test_an_encoder_a_file_cannot_rebuild_is_refused(tmp_path):
     router = IndexedRouter(encoder=FakeEncoder(), routes=ROUTES)
     with pytest.raises(ValueError, match="AutoEncoder"):
         router.to_yaml(path=tmp_path / "router.yaml")
+
+
+def bm25(**kwargs):
+    return IndexedRouter(
+        encoder=OpenAIEncoder(name="text-embedding-3-small"),
+        sparse_encoder=BM25Encoder(**kwargs),
+        routes=ROUTES,
+        alpha=0.3,
+    )
+
+
+@pytest.mark.parametrize("fmt", ["yaml", "json"])
+def test_bm25_settings_round_trip(fmt, tmp_path):
+    router = bm25(k1=0.2, b=0.0)
+    path = save(router, tmp_path, fmt)
+    data = yaml.safe_load(path.read_text())
+    assert data["sparse_encoder"] == {
+        "type": "bm25",
+        "name": "bm25",
+        "k1": 0.2,
+        "b": 0.0,
+    }
+    loaded = load_router(path=path)
+    assert (loaded.sparse_encoder.k1, loaded.sparse_encoder.b) == (0.2, 0.0)
+    for q in ["refund please", "charged for an app crash"]:
+        assert loaded(q, limit=None) == router(q, limit=None)
+
+
+def test_a_default_bm25_encoder_writes_only_its_type_and_name():
+    config = to_config(bm25()).model_dump(mode="json")
+    assert config["sparse_encoder"] == {"type": "bm25", "name": "bm25"}
+
+
+def test_a_bm25_encoder_with_its_own_tokenizer_is_refused(tmp_path):
+    router = bm25(tokenizer=PretrainedTokenizer("google-bert/bert-base-cased"))
+    with pytest.raises(ValueError, match="tokenizer"):
+        router.to_yaml(path=tmp_path / "router.yaml")
+
+
+@pytest.mark.parametrize("fmt", ["yaml", "json"])
+def test_openai_dimensions_round_trip(fmt, tmp_path):
+    router = IndexedRouter(
+        encoder=OpenAIEncoder(name="text-embedding-3-small", dimensions=256),
+        routes=ROUTES,
+    )
+    loaded = load_router(path=save(router, tmp_path, fmt))
+    assert loaded.encoder.dimensions == 256
+
+
+def test_azure_deployment_and_dimensions_round_trip(tmp_path, monkeypatch, mocker):
+    monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://example.test")
+    monkeypatch.setenv("AZURE_OPENAI_API_VERSION", "2025-02-01-preview")
+    monkeypatch.setenv("AZURE_OPENAI_API_KEY", "azure-env-SECRET")
+    mocker.patch.object(AzureOpenAIEncoder, "__call__", fake_embed)
+    router = IndexedRouter(
+        encoder=AzureOpenAIEncoder(
+            name="text-embedding-3-large", deployment_name="prod", dimensions=1024
+        ),
+        routes=ROUTES,
+    )
+    path = save(router, tmp_path, "yaml")
+    assert "SECRET" not in path.read_text()
+    loaded = load_router(path=path)
+    assert (loaded.encoder.deployment_name, loaded.encoder.dimensions) == ("prod", 1024)
+
+
+@pytest.mark.parametrize("param", ["openai_api_key", "dimension"])
+def test_an_encoder_param_a_file_cannot_hold_is_refused(param):
+    config = to_config(indexed()).model_dump(mode="json")
+    config["encoder"][param] = "x"
+    with pytest.raises(ValueError, match="environment"):
+        from_config(config=config)
 
 
 def test_unknown_extension(tmp_path):
