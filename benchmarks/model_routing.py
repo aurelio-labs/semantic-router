@@ -16,7 +16,9 @@ code and the setup file are committed, and it stops if it can't rebuild the same
 - quality policy: the best score on calib for no more than the reference costs.
   saver policy: the lowest cost on calib that still scores at least what the reference does.
 - seen run: every benchmark has examples. unseen run: each benchmark's questions are answered by
-  a router whose examples, calibration and policy never saw that benchmark. tiers stay the same.
+  a router whose examples, calibration and policy never saw that benchmark. it is a holdout with
+  a shared model pool: the tiers and the reference are chosen once, on every benchmark's tuning
+  questions, the left-out one's too.
 
 the headline averages over questions; the average over benchmarks is reported beside it. the
 router pays for embedding each question. a question where any model's call failed is dropped for
@@ -373,14 +375,15 @@ def measure(d: Data, setup: dict, picked: dict, average: str) -> dict:
         out["systems"][k] = cell(
             point[0, i], point[0, i + 1], draws[:, i], draws[:, i + 1]
         )
-    for p, (pick, fell) in picked.items():
+    for p, (_, fell) in picked.items():
         i = at[p]
         ms, mc = random_mix(point, p)
         ds, dc = random_mix(draws, p)
         out["systems"][p].update(
-            fallback=round(float(fell.mean()), 4),
+            # weighted like the scores: over questions, or over benchmarks
+            fallback=round(float(np.mean([fell[part].mean() for part in parts])), 4),
             mix={
-                m: round(float((pick == j).mean()), 4)
+                m: round(float(point[0, mix[p] + j]), 4)
                 for j, m in enumerate(setup["tiers"])
             },
         )
@@ -484,8 +487,8 @@ def _by_benchmark(d: Data, picked: dict, setup: dict) -> dict:
     return {"questions": len(d.text), **out}
 
 
-def committed() -> str:
-    """the commit that fixed the setup. stops if this code or the setup differs from it."""
+def committed() -> tuple[str, str]:
+    """the commits that fixed the setup and hold this code. stops if either has changed since."""
     here = Path(__file__).parent
     files = [
         here / f
@@ -502,9 +505,14 @@ def committed() -> str:
         [*git, "diff", "--quiet", "HEAD", "--", *map(str, [*files, SETUP])]
     ).returncode:
         raise SystemExit("commit the code and the setup before scoring the test half")
-    return subprocess.run(
-        [*git, "rev-parse", "HEAD"], capture_output=True, text=True
-    ).stdout.strip()
+
+    def last(*paths: Path) -> str:
+        cmd = [*git, "log", "-1", "--format=%H", "--", *map(str, paths)]
+        return subprocess.run(
+            cmd, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    return last(SETUP), last(*files)
 
 
 def tune(name: str) -> dict:
@@ -544,13 +552,14 @@ def main() -> None:
                             f"    {p:8} threshold {r[p]['threshold']} {to if run == 'None' else ''}"
                         )
             return
-        commit = committed()
+        setup_commit, code_commit = committed()
         setup = json.loads(SETUP.read_text())
         found = dict(zip(names, pool.map(test, names, [setup[n] for n in names])))
     spent = sqlite3.connect(DB).execute("select sum(tokens) from spend").fetchone()[0]
     result = {
         "semantic_router": version("semantic-router"),
-        "setup_commit": commit,
+        "setup_commit": setup_commit,
+        "code_commit": code_commit,
         "embedding_spend_usd": round(spent * PRICE, 4),
         **found,
     }
