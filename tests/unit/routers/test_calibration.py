@@ -31,6 +31,16 @@ def test_platt_recovers_the_generating_curve():
     assert np.abs(cal(s) - p_true).mean() < 0.03
 
 
+@pytest.mark.parametrize("scale", [50.0, 1000.0])
+def test_platt_fit_does_not_depend_on_the_score_scale(scale):
+    # summed scores and dot products of unnormalised vectors spread far wider than [0, 1]
+    s, y, _ = _sample()
+    cal = Calibrator.fit(s, y, "platt")
+    wide = Calibrator.fit(s * scale, y, "platt")
+    assert wide(s * scale) == pytest.approx(cal(s), abs=1e-6)
+    assert ece(wide(s * scale), y) < 0.05
+
+
 def test_isotonic_never_claims_certainty():
     s, y, _ = _sample()
     cal = Calibrator.fit(s, y, "isotonic")
