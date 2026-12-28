@@ -138,3 +138,27 @@ def test_removing_the_last_route_drops_the_calibrator_and_says_why(monkeypatch):
     r.remove(name="billing")
     assert r.calibrator is None
     assert warned and "3/3 queries scored no route" in warned[0]
+
+
+def test_adding_a_route_again_replaces_it():
+    r = DecisionRouter(
+        model=FakeModel(table=TABLE),
+        routes=[
+            Route(name="billing", description="old", confidence_threshold=0.95),
+            ROUTES[1],
+        ],
+    )
+    assert r("charged twice").name == "technical"  # billing misses its bar
+    billing = Route(name="billing", description="new", confidence_threshold=0.5)
+    r.add(billing)
+    assert r.routes == [billing, ROUTES[1]]
+    assert r("charged twice").name == "billing"
+
+
+def test_adding_a_route_again_can_clear_its_threshold():
+    r = DecisionRouter(
+        model=FakeModel(table=TABLE),
+        routes=[Route(name="billing", confidence_threshold=0.95), ROUTES[1]],
+    )
+    r.add(ROUTES[0])
+    assert r("charged twice").name == "billing"
