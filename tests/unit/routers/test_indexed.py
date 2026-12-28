@@ -8,6 +8,7 @@ import pytest
 
 from semantic_router.encoders import DenseEncoder
 from semantic_router.index import BaseIndex, LocalIndex
+from semantic_router.index.base import to_routes
 from semantic_router.route import Route
 from semantic_router.routers import BaseRouter, Chain, IndexedRouter, Merge, indexed
 
@@ -755,3 +756,27 @@ def test_an_index_that_cannot_update_keeps_the_old_settings_and_warns(
     assert len(billing.utterances) == 2
     (warning,) = warnings
     assert "NoUpdateIndex" in warning and "'billing' keeps its old" in warning
+
+
+class RoutesOnlyIndex(LocalIndex):
+    """a custom index that lists its routes but not its rows."""
+
+    def get_utterances(self):
+        raise NotImplementedError
+
+    async def aget_utterances(self):
+        raise NotImplementedError
+
+    def get_routes(self):
+        return to_routes(LocalIndex.get_utterances(self))
+
+    async def aget_routes(self):
+        return self.get_routes()
+
+
+@pytest.mark.parametrize("write", [_add, _aadd, _reopen])
+def test_a_dense_router_works_on_an_index_that_cannot_list_its_rows(write):
+    router = IndexedRouter(RecordingEncoder(), [OLD_BILLING], index=RoutesOnlyIndex())
+    router = write(router, Route(name="crash", utterances=["it crashed"]))
+    assert {r.name for r in router.routes} == {"billing", "crash"}
+    assert router("refund").name == "billing"

@@ -172,12 +172,12 @@ class IndexedRouter(BaseRouter):
         )
         # build synchronously so a constructed router is ready to call; the given routes
         # are upserted onto whatever the index already holds
-        stored: list[Utterance] = (
-            self.index.get_utterances()
-            if routes or isinstance(self.sparse_encoder, FittableMixin)
+        given = list(routes)
+        stored = (
+            self._stored()
+            if given or isinstance(self.sparse_encoder, FittableMixin)
             else []
         )
-        given = list(routes)
         self._upsert(stored, given)
         if not isinstance(self.sparse_encoder, FittableMixin):
             # the utterances given were just written with their route's settings; its
@@ -328,12 +328,31 @@ class IndexedRouter(BaseRouter):
         if records is not None:
             self.index.add(**records)
 
+    def _stored(self) -> list[Utterance]:
+        """every row in the index, read fresh. a custom index may only list its routes:
+        then there are no rows to compare, and a dense router just writes what it's given.
+        a fitted sparse encoder can't do without them."""
+        try:
+            return self.index.get_utterances()
+        except NotImplementedError:
+            if isinstance(self.sparse_encoder, FittableMixin):
+                raise
+            return []
+
+    async def _astored(self) -> list[Utterance]:
+        try:
+            return await self.index.aget_utterances()
+        except NotImplementedError:
+            if isinstance(self.sparse_encoder, FittableMixin):
+                raise
+            return []
+
     async def _on_add(self, routes: list[Route]) -> None:
         # read the stored routes fresh: another router may have written since this one
-        stored: list[Utterance] = (
-            await asyncio.to_thread(self.index.get_utterances)
+        stored = (
+            await asyncio.to_thread(self._stored)
             if in_sync_call()
-            else await self.index.aget_utterances()
+            else await self._astored()
         )
         if isinstance(self.sparse_encoder, FittableMixin):
             await asyncio.to_thread(self._upsert, stored, routes, True)
