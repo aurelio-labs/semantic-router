@@ -3,6 +3,27 @@ title: Changelog
 description: What changed in each Semantic Router release.
 ---
 
+### v1.6.0
+
+`1.6.0` fixes two bugs in hybrid routing, and each can change which route you get:
+
+- **Your dense encoder doesn't return unit-length vectors** and you use a hybrid router: scores change, so set your thresholds again.
+- **You set `k1`, `b` or a tokenizer on `BM25Encoder`** and keep the index between runs: the index is encoded again once.
+
+If neither of these is you, there's nothing to change in code written for `1.5.1`.
+
+#### Fix: Long embeddings no longer drown out keywords
+
+- A hybrid `IndexedRouter` multiplied its dense score by the length of the query's embedding. With an encoder whose vectors aren't unit length, the sparse side then hardly counted, whatever `alpha` was. The query is now made unit length first, so with a `HybridLocalIndex` the dense score is `alpha` times the cosine similarity. ([#912](https://github.com/aurelio-labs/semantic-router/issues/912), [#913](https://github.com/aurelio-labs/semantic-router/pull/913))
+- **What to do:** if your encoder returns such vectors, set `confidence_threshold` again on your router and routes, and call `fit()` again if the router is calibrated. Stored vectors don't change, so there's no index to rebuild. Encoders that return unit vectors score as before.
+- On a hybrid `PineconeIndex`, the length of the *stored* vectors still counts, because Pinecone scores hybrid queries by dot product. For scores that don't depend on length there, use an encoder that returns unit vectors.
+
+#### Fix: Changed BM25 settings no longer misroute on a stored index
+
+- Opening a stored hybrid index with a `BM25Encoder` that has another `k1`, `b` or tokenizer kept the old sparse rows, which didn't match the new queries, so the wrong route could win. The router now encodes every stored utterance again once, dense and sparse. ([#914](https://github.com/aurelio-labs/semantic-router/pull/914))
+- An index that uses non-default settings is encoded again once, the first time a `1.6.0` router opens it. Indexes with the default settings open with no writes. If several processes share an affected index, upgrade them together: `1.5.1` would encode it back.
+- **What to do:** if you filled an index with your own settings on `1.5.1` or earlier, and now open it with the defaults, rebuild it. Older releases didn't record the settings, so the router can't tell.
+
 ### v1.5.1
 
 `1.5.1` fixes five bugs in calibration, sync calls after a fork, hybrid routing with BM25, and `PineconeIndex`. There's nothing to change in code written for `1.5.0`.
