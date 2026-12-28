@@ -369,7 +369,10 @@ class PostgresIndex(BaseIndex):
         return MetricPgVecOperatorMap[self.metric.value].value
 
     def _get_score_query(self, embeddings_str: str) -> str:
-        """Creates the select statement required to return the embeddings distance.
+        """Creates the select statement required to return the similarity score.
+
+        Higher is better for every metric: a euclidean or manhattan distance ``d`` is
+        returned as ``1 / (1 + d)``, like ``distance_to_score``.
 
         :param embeddings_str: The string representation of the embeddings.
         :type embeddings_str: str
@@ -381,10 +384,8 @@ class PostgresIndex(BaseIndex):
             return f"1 - (vector {operator} {embeddings_str}) AS score"
         elif self.metric == Metric.DOTPRODUCT:
             return f"(vector {operator} {embeddings_str}) * -1 AS score"
-        elif self.metric == Metric.EUCLIDEAN:
-            return f"vector {operator} {embeddings_str} AS score"
-        elif self.metric == Metric.MANHATTAN:
-            return f"vector {operator} {embeddings_str} AS score"
+        elif self.metric in (Metric.EUCLIDEAN, Metric.MANHATTAN):
+            return f"1 / (1 + (vector {operator} {embeddings_str})) AS score"
         else:
             raise ValueError(f"Unsupported metric: {self.metric}")
 

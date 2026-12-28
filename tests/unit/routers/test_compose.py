@@ -189,3 +189,75 @@ def test_chain_preserves_batch_order_with_empty_results():
     assert asyncio.run(chain._scores_many(queries)) == [{}, {"a": 0.9}, {"b": 0.9}]
     assert first.batches == [3] and second.batches == [2]
     assert chain.evaluate(queries, [None, "a", "b"]) == 1.0
+
+
+class Barred(Canned):
+    """canned scores, with a threshold on every route"""
+
+    def __init__(self, scores, bar, **kw):
+        super().__init__(scores, **kw)
+        self.routes = [Route(name=n, confidence_threshold=bar) for n in scores]
+
+
+@pytest.mark.parametrize("utterances", [False, True])
+@pytest.mark.parametrize(
+    "last, chain_bar, name",
+    [
+        # below the chain's bar, but over the bar of the router that answered
+        (Barred({"b": 0.5}, bar=0.2), 0.7, "b"),
+        (Canned({"b": 0.5}, confidence_threshold=0.2), 0.7, "b"),
+        # over the chain's bar, but below the bar of the router that answered
+        (Barred({"b": 0.3}, bar=0.8), 0.2, None),
+        (Canned({"b": 0.3}, confidence_threshold=0.8), None, None),
+        # that router has no bar: the chain's decides
+        (Canned({"b": 0.5}), 0.7, None),
+        (Canned({"b": 0.5}), 0.4, "b"),
+    ],
+)
+def test_the_bar_of_the_router_that_answers_a_chain_decides(
+    last, chain_bar, name, utterances
+):
+    # the first router has a bar for "b" too, which must not be used
+    first = Barred({"a": 0.1, "b": 0.0}, bar=0.6)
+    chain = Chain(routers=[first, last], confidence_threshold=chain_bar)
+
+    assert chain("q", return_utterances=utterances).name == name
+    assert chain.evaluate(X=["q"], y=[name]) == 1.0
+    # nested, the outer chain and its bar don't change the answer
+    for outer in (
+        Chain(routers=[chain], confidence_threshold=0.45),
+        Chain(routers=[Canned({}), chain]),
+    ):
+        assert outer("q", return_utterances=utterances).name == name
+
+
+def test_a_per_call_threshold_still_wins_over_every_bar_in_a_chain():
+    chain = Chain(routers=[Barred({"b": 0.5}, bar=0.8)])
+    assert chain("q").name is None
+    assert chain("q", threshold=0.4).name == "b"
+    assert chain("q", threshold=0.6).name is None
+
+
+def test_a_fitted_chain_judges_a_routers_bar_on_that_routers_confidence():
+    chain = Chain(routers=[Barred({"b": 0.5}, bar=0.4)])
+    chain.calibrator = lambda raw: raw / 10
+
+    choice = chain("q")
+
+    assert choice.name == "b" and choice.confidence == 0.05
+
+
+def test_merge_uses_the_highest_threshold_set_on_a_route():
+    low, high = Barred({"d": 0.8}, bar=0.3), Barred({"d": 0.8}, bar=0.9)
+    for routers in ([low, high], [high, low], [Canned({"d": 0.8}), high]):
+        assert Merge(routers=routers, confidence_threshold=0.1)("q").name is None
+    assert Merge(routers=[low, low], confidence_threshold=0.9)("q").name == "d"
+    # inside another composition too
+    nested = Merge(routers=[low, Chain(routers=[low, high])])
+    assert nested("q").name is None
+
+
+def test_merge_uses_its_own_threshold_for_routes_without_one():
+    strict = Canned({"a": 0.8}, confidence_threshold=0.95)
+    assert Merge(routers=[strict, strict])("q").name == "a"
+    assert Merge(routers=[strict, strict], confidence_threshold=0.9)("q").name is None

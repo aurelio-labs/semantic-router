@@ -76,3 +76,32 @@ def test_top_scores_returns_sorted_ascending():
     scores, idx = top_scores(sim, top_k=3)
     assert np.allclose(scores, np.array([0.5, 0.7, 0.9])), f"scores={scores}"
     assert np.array_equal(idx, np.array([2, 4, 1])), f"idx={idx}"
+
+
+def test_similarity_matrix__zero_norm_index_row_does_not_outrank_match():
+    # a zero row has no direction: it must score 0, not NaN, which argpartition
+    # would rank above every real similarity
+    xq = np.array([1.0, 0.0])
+    index = np.array([[1.0, 0.0], [0.0, 0.0]])
+    sim = similarity_matrix(xq, index)
+    assert np.array_equal(sim, np.array([1.0, 0.0]))
+    scores, idx = top_scores(sim, top_k=1)
+    assert np.array_equal(scores, np.array([1.0]))
+    assert np.array_equal(idx, np.array([0]))
+
+
+def test_similarity_matrix__zero_norm_query():
+    sim = similarity_matrix(np.zeros(2), np.identity(2))
+    assert np.array_equal(sim, np.zeros(2))
+
+
+def test_similarity_matrix__preserves_float32_dtype():
+    xq = np.array([1.0, 0.0], dtype=np.float32)
+    index = np.array([[1.0, 0.0], [0.0, 0.0]], dtype=np.float32)
+    sim = similarity_matrix(xq, index)
+    assert sim.dtype == np.float32
+    assert np.array_equal(sim, np.array([1.0, 0.0], dtype=np.float32))
+
+    sim_int = similarity_matrix(np.array([1, 0]), np.array([[1, 0], [0, 0]]))
+    assert np.issubdtype(sim_int.dtype, np.floating)
+    assert np.array_equal(sim_int, np.array([1.0, 0.0]))

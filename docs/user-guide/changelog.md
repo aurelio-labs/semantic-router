@@ -3,6 +3,79 @@ title: Changelog
 description: What changed in each Semantic Router release.
 ---
 
+### v1.6.0
+
+`1.6.0` fixes two bugs in hybrid routing, and each can change which route you get:
+
+- **You use a hybrid router with a dense encoder that doesn't return unit-length vectors,** and `alpha` is above 0: scores change, so check your thresholds again.
+- **You open an index filled by `1.5.1` or earlier with a `BM25Encoder` that has a non-default `k1` or `b`, or a custom tokenizer:** the index is encoded again once.
+
+If neither of these is you, there's nothing to change in code written for `1.5.1`.
+
+#### Fix: Long embeddings no longer drown out keywords
+
+- A hybrid `IndexedRouter` multiplied its dense score by the length of the query's embedding. With an encoder whose vectors aren't unit length, the sparse side then hardly counted, whatever `alpha` was. The query is now made unit length first, so with a `HybridLocalIndex` the dense score is `alpha` times the cosine similarity. ([#912](https://github.com/aurelio-labs/semantic-router/issues/912), [#913](https://github.com/aurelio-labs/semantic-router/pull/913))
+- **What to do:** if your hybrid router uses such an encoder with `alpha` above 0, check `confidence_threshold` again on the router and its routes, and call `fit()` again if the router is calibrated. Dense-only routers score as before. Stored vectors don't change, so there's no index to rebuild. Encoders that return unit vectors score as before.
+- On a hybrid `PineconeIndex`, the length of the *stored* vectors still counts, because Pinecone scores hybrid queries by dot product. For scores that don't depend on length there, use an encoder that returns unit vectors.
+
+#### Fix: Changed BM25 settings no longer misroute on a stored index
+
+- Opening a stored hybrid index with a `BM25Encoder` that has another `k1`, `b` or tokenizer kept the old sparse rows, which didn't match the new queries, so the wrong route could win. The router now encodes every stored utterance again once, dense and sparse. ([#914](https://github.com/aurelio-labs/semantic-router/pull/914))
+- An index filled by `1.5.1` or earlier is encoded again once, the first time a `1.6.0` router with non-default settings opens it. Opening an index that was filled with the same default settings and routes writes nothing. If several processes share an affected index, upgrade them together: `1.5.1` would encode it back.
+- **What to do:** if you filled an index with your own settings on `1.5.1` or earlier, and now open it with the defaults, rebuild it. Older releases didn't record the settings, so the router can't tell.
+
+### v1.5.1
+
+`1.5.1` fixes five bugs in calibration, sync calls after a fork, hybrid routing with BM25, and `PineconeIndex`. There's nothing to change in code written for `1.5.0`.
+
+#### Fixes
+
+- Sync calls work in a forked process, as with `gunicorn --preload` or Celery's prefork pool. After one sync call in the parent, every sync call in a child used to wait forever. Closing a `SystemOneDecisionModel` in a child also returns now, with uvloop too, and leaves the parent's connections open. ([#888](https://github.com/aurelio-labs/semantic-router/issues/888), [#889](https://github.com/aurelio-labs/semantic-router/pull/889))
+- `fit(method="platt")` calibrates scores that cover a wide range. With scores spread over tens or more, as with `aggregation="sum"` or dot products of vectors that aren't unit length, confidences used to end up at 0 or 1. If that's your router, call `fit()` again. ([#910](https://github.com/aurelio-labs/semantic-router/pull/910))
+- A calibrated router that has a route removed and added again, under the same name, gets that route's labels back when it refits. They used to count as "no route", which lowered the route's confidence. If the new route means something else, call `fit()` again. ([#907](https://github.com/aurelio-labs/semantic-router/issues/907), [#908](https://github.com/aurelio-labs/semantic-router/pull/908))
+- A hybrid router with a `BM25Encoder` answers an empty or whitespace-only query from its dense scores. It used to raise an `IndexError`. ([#915](https://github.com/aurelio-labs/semantic-router/pull/915))
+- `PineconeIndex` counts its vectors correctly when its namespace is empty or is the default one. `describe()` used to raise a `KeyError`, and `len(index)` returned 0 for the default namespace when `namespace` was `None`. ([#911](https://github.com/aurelio-labs/semantic-router/pull/911))
+
+### v1.5.0
+
+`1.5.0` has three fixes, and each can change which route you get:
+
+- **You use the Euclidean or Manhattan metric** on Pinecone, Qdrant or Postgres: the right route now wins, but scores change, so set your thresholds again.
+- **You combine routers with `Chain` or `Merge`** and set different thresholds in them: a `Chain` now uses the threshold of the router that answered, and a `Merge` the highest threshold set on each route.
+- **You use `TfidfEncoder`** on text with curly quotes, dashes, or Arabic or other non-ASCII punctuation: the index is encoded again once.
+
+If none of these is you, there's nothing to change in code written for `1.4.1`.
+
+#### Fix: The closest route wins on distance metrics
+
+- With `euclidean` or `manhattan`, `PineconeIndex`, `QdrantIndex` and `PostgresIndex` returned the distance as the score, so the least similar route won. A distance `d` now comes back as `1 / (1 + d)`, as `MongoDbIndex` already did: an exact match scores 1, and a higher score is always a better match. (Pinecone has no Manhattan metric.) ([#898](https://github.com/aurelio-labs/semantic-router/issues/898), [#899](https://github.com/aurelio-labs/semantic-router/pull/899))
+- **What to do:** if you use either metric, set `confidence_threshold` again on your router and routes, and call `fit()` again if the router is calibrated. Stored vectors don't change, so there's no index to rebuild. Cosine and dot product scores stay the same.
+- `QdrantIndex` and `PineconeIndex` score by the metric the stored index was created with, even if you open it with another `metric`. `QdrantIndex` makes one extra request for this, on its first query. An async `PineconeIndex` given a `host` and `dimensions` looks the metric up on its first query. If it can't, it logs a warning and uses the `metric` you passed; after a temporary failure, the next query tries again.
+
+#### Fix: TF-IDF removes punctuation in every script
+
+- `TfidfEncoder` used to remove only ASCII punctuation, so `الكتاب؟` and `الكتاب` counted as different words, and so did `“novel”` and `novel`. It now removes all Unicode punctuation. ([#894](https://github.com/aurelio-labs/semantic-router/pull/894))
+- A hybrid index with such punctuation in its utterances is encoded again once, dense and sparse, the first time a `1.5.0` router opens it. Without that, its stored rows would no longer match the queries. Other indexes open with no writes. If several processes share an affected index, upgrade them together: `1.4.1` would encode it back.
+
+#### Fix: The answering router's threshold counts in a `Chain`
+
+- `Chain` and `Merge` looked thresholds up in their first router. A `Chain` could drop a route that a later router had accepted, or return one it had rejected. ([#822](https://github.com/aurelio-labs/semantic-router/issues/822), [#903](https://github.com/aurelio-labs/semantic-router/pull/903))
+- In a `Chain`, a route now has to clear its own threshold in the router that answered, else that router's, else the chain's.
+- In a `Merge`, a route has to clear its own threshold, whichever router sets it (the highest wins), else the merge's. The routers' own `confidence_threshold`s aren't used, as before.
+- A `threshold` you pass with a call still wins over all of these.
+
+### v1.4.1
+
+`1.4.1` fixes five bugs in local routing, saved router files, the Bedrock encoder, and the Pinecone and Qdrant indexes. There's nothing to change in code written for `1.4.0`.
+
+#### Fixes
+
+- A stored embedding of all zeros now scores 0 in `LocalIndex`, and 0 on the dense side of `HybridLocalIndex`. It used to score NaN, which ranked above an exact match, so the query went to the wrong route or to none. A query embedding of all zeros scores 0 against every row in `LocalIndex`. ([#892](https://github.com/aurelio-labs/semantic-router/issues/892), [#893](https://github.com/aurelio-labs/semantic-router/pull/893))
+- A router saved with a `LiteLLMEncoder` keeps the provider in its model name (`mistral/mistral-embed`), so the file loads again. A file saved by an earlier version has only `mistral-embed`: add the provider back by hand, or save the router again. ([#887](https://github.com/aurelio-labs/semantic-router/pull/887))
+- `BedrockEncoder` passes `False` and `0` in `model_kwargs` to Amazon Titan models. They used to be dropped, so with Titan Text Embeddings V2, `encoder(docs=docs, model_kwargs={"normalize": False})` still returned normalized vectors. This affects direct calls to the encoder: a router doesn't pass `model_kwargs`. ([#885](https://github.com/aurelio-labs/semantic-router/pull/885))
+- `PineconeIndex` raises when an async list or create request fails, with the HTTP status and response body. A wrong API key used to end in `KeyError: 'indexes'`, and a failed create left the index without a host. A 409 with a JSON body on create is still accepted: another process has just created the index, so it's looked up and used. ([#897](https://github.com/aurelio-labs/semantic-router/pull/897))
+- `QdrantIndex` with a `namespace` counts only that namespace in `len(index)` and `index.describe().vectors`. Both used to count the whole collection. ([#891](https://github.com/aurelio-labs/semantic-router/pull/891))
+
 ### v1.4.0
 
 `1.4.0` types the answers a `DecisionRouter` gives. At runtime they're the same plain dicts as before. One change affects Nace Drex users, and anyone using a System One server that sends score legends as lists: a `legend` now comes back keyed by level, so read `legend["0"]` where you read `legend[0]`.

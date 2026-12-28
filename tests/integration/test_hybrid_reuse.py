@@ -1,4 +1,4 @@
-"""A hybrid router with a fitted sparse encoder (TF-IDF) on an index that already holds
+"""A hybrid router with a fitted sparse encoder (TF-IDF or BM25) on an index that already holds
 routes: reopening, adding and removing keep every stored sparse row valid, never delete
 the index, and leave it as it was when encoding fails.
 
@@ -7,12 +7,17 @@ route. pinecone-local stores records but scores dense values only, so on Pinecon
 tests check the writes, not the routing.
 """
 
+import asyncio
+import string
+
+import numpy as np
 import pytest
 
-from semantic_router.encoders import DenseEncoder, TfidfEncoder
+from semantic_router.encoders import BM25Encoder, DenseEncoder, TfidfEncoder
 from semantic_router.index import BaseIndex, HybridLocalIndex, PineconeIndex
 from semantic_router.route import Route
 from semantic_router.routers import IndexedRouter
+from semantic_router.tokenizers import BaseTokenizer
 
 ZEBRA = Route(name="existing", utterances=["zebra"])
 APPLE = Route(name="new", utterances=["apple"])
@@ -402,3 +407,137 @@ def test_retrying_a_remove_whose_marking_failed_part_way_still_marks_first(
     assert {r.name for r in fresh.routes} == {"existing", "new"}
     assert fresh("zebra").name == "existing"
     assert fresh("apple").name == "new"
+
+
+def ascii_punctuation_only(mocker):
+    """TF-IDF as releases up to 1.4.1 fitted it: other punctuation stays on the word"""
+    mocker.patch.object(
+        TfidfEncoder,
+        "_preprocess",
+        lambda self, doc: doc.lower().translate(
+            str.maketrans("", "", string.punctuation)
+        ),
+    )
+    mocker.patch.object(TfidfEncoder, "_fit_version", lambda self, texts: None)
+
+
+BOOKS = Route(name="books", utterances=["a “novel”", "the novel"])
+CHAT = Route(name="chat", utterances=["hello zebra", "quiet…"])
+
+
+@pytest.mark.parametrize("marked", [True, False], ids=["marked", "unmarked"])
+def test_an_index_with_unicode_punctuation_from_an_older_release_is_encoded_once(
+    index_cls, make_index, mocker, marked
+):
+    index = make_index(index_cls)
+    ascii_punctuation_only(mocker)
+    if not marked:
+        unfingerprinted(mocker)
+    build([BOOKS, CHAT], index)
+    mocker.stopall()
+    add = mocker.spy(index_cls, "add")
+
+    router = build([], reopen(index, make_index))
+
+    # the word ids moved: every row is written again, once
+    assert add.call_count == 1
+    assert sorted(add.call_args.kwargs["routes"]) == ["books", "books", "chat", "chat"]
+    if routes_sparse(router):
+        for query, name in [("novel", "books"), ("zebra", "chat"), ("quiet", "chat")]:
+            scores = asyncio.run(router._scores(query))
+            assert max(scores, key=lambda n: scores[n]) == name
+    build([], reopen(index, make_index))
+    assert add.call_count == 1
+
+
+def test_an_index_with_ascii_punctuation_from_an_older_release_is_not_rewritten(
+    index_cls, make_index, mocker
+):
+    index = make_index(index_cls)
+    ascii_punctuation_only(mocker)
+    build([Route(name="existing", utterances=["zebra, (ok)?"]), APPLE], index)
+    mocker.stopall()
+    add = mocker.spy(index_cls, "add")
+
+    build([], reopen(index, make_index))
+
+    assert add.call_count == 0
+
+
+class WordTokenizer(BaseTokenizer):
+    """numbers its words in the order given"""
+
+    def __init__(self, *words: str) -> None:
+        super().__init__()
+        self._ids = {word: i for i, word in enumerate(words, start=1)}
+
+    @property
+    def vocab_size(self) -> int:
+        return len(self._ids) + 1
+
+    def tokenize(self, texts, pad: bool = True) -> np.ndarray:
+        rows = [[self._ids[w] for w in t.split() if w in self._ids] for t in texts]
+        width = max(len(row) for row in rows)
+        return np.array([row + [0] * (width - len(row)) for row in rows])
+
+
+ANIMALS = Route(name="animals", utterances=["zebra", "zebra crossing the river"])
+FRUITS = Route(name="fruits", utterances=["apple", "apple on the table"])
+WORDS = ["zebra", "crossing", "the", "river", "apple", "on", "table"]
+
+
+def bm25_router(index, routes=(ANIMALS, FRUITS), **settings) -> IndexedRouter:
+    settings.setdefault("tokenizer", WordTokenizer(*WORDS))
+    return IndexedRouter(
+        encoder=ConstantEncoder(),
+        routes=list(routes),
+        index=index,
+        sparse_encoder=BM25Encoder(**settings),
+        alpha=0.0,
+    )
+
+
+def sparse_rows(index: HybridLocalIndex) -> dict:
+    assert index.sparse_index is not None
+    texts = [str(u.utterance) for u in index.get_utterances()]
+    return dict(zip(texts, index.sparse_index))
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [{"k1": 0.9}, {"b": 0.0}, {"tokenizer": WordTokenizer(*reversed(WORDS))}],
+    ids=["k1", "b", "tokenizer"],
+)
+@pytest.mark.parametrize("routes", [(ANIMALS, FRUITS), ()], ids=["same", "none"])
+def test_reopening_with_other_bm25_settings_encodes_the_rows_once(
+    make_index, mocker, settings, routes
+):
+    index = make_index(HybridLocalIndex)
+    bm25_router(index)
+    fresh = make_index(HybridLocalIndex)
+    bm25_router(fresh, **settings)
+    add = mocker.spy(HybridLocalIndex, "add")
+
+    router = bm25_router(index, routes, **settings)
+
+    assert add.call_count == 1
+    assert sparse_rows(index) == sparse_rows(fresh)
+    assert router("zebra").name == "animals"
+    assert router("apple").name == "fruits"
+    bm25_router(index, routes, **settings)
+    assert add.call_count == 1
+
+
+def test_a_default_bm25_index_from_an_older_release_is_not_rewritten(
+    make_index, mocker
+):
+    index = make_index(HybridLocalIndex)
+    # the mark releases up to 1.5.0 wrote, whatever the settings
+    mocker.patch.object(BM25Encoder, "_fit_version", lambda self, texts: None)
+    bm25_router(index, tokenizer=None)
+    mocker.stopall()
+    add = mocker.spy(HybridLocalIndex, "add")
+
+    bm25_router(index, tokenizer=None)
+
+    assert add.call_count == 0

@@ -7,12 +7,15 @@ import math
 from typing import Sequence
 
 from semantic_router.route import Route
-from semantic_router.routers.base import BaseRouter, QueryResult
+from semantic_router.routers.base import BaseRouter, JudgedScores, QueryResult
 from semantic_router.schema import MatchedUtterance
 
 
 class Chain(BaseRouter):
     """try routers in order; the first whose best confidence clears its bar answers.
+
+    The bars of the router that answered decide which routes are returned. The chain's own
+    `confidence_threshold` is for routes that router has no threshold for.
 
     Matched utterances, when asked for, are those of the router that answered.
     """
@@ -33,6 +36,10 @@ class Chain(BaseRouter):
     @routes.setter
     def routes(self, value: list[Route]) -> None:
         pass  # a chain holds no routes of its own
+
+    def _bar(self, name: str) -> float | None:
+        # `routes` is the first router's, which may not be the one that answers
+        return self.confidence_threshold
 
     @property
     def calibrated(self) -> bool:
@@ -74,14 +81,22 @@ class Chain(BaseRouter):
                 # the top route by raw score: a calibrator never reorders
                 top = max(raw, key=raw.__getitem__)
                 # the top route's own bar, else this router's, else the chain's
-                bar = r._bar(top)
-                if bar is None:
+                cleared = r._clears(raw, probs, top)
+                if cleared is None:
                     bar = self.confidence_threshold
-                if r is self.routers[-1] or bar is None or probs[top] >= bar:
+                    cleared = bar is None or probs[top] >= bar
+                if r is self.routers[-1] or cleared:
                     # in raw-score order, so routes the calibrator ties keep their order
                     order = sorted(raw, key=raw.__getitem__, reverse=True)
                     out[i] = QueryResult(
-                        scores={n: probs[n] for n in order},
+                        scores=JudgedScores(
+                            {n: probs[n] for n in order},
+                            cleared={
+                                n: ok
+                                for n in order
+                                if (ok := r._clears(raw, probs, n)) is not None
+                            },
+                        ),
                         matched_utterances=res.matched_utterances,
                     )
                 else:
@@ -94,6 +109,10 @@ class Chain(BaseRouter):
 
 class Merge(BaseRouter):
     """ask every router at once and take a weighted mean of their confidences per route.
+
+    A route's bar is its own threshold, the highest if several routers set one, else the
+    merge's `confidence_threshold`. The routers' own thresholds aren't used: they're for
+    one router's confidence, not the mean.
 
     Matched utterances, when asked for, are every router's that has them, in router
     order. Each keeps its own router's raw score.
@@ -139,6 +158,10 @@ class Merge(BaseRouter):
     @routes.setter
     def routes(self, value: list[Route]) -> None:
         pass  # a merge holds no routes of its own
+
+    def _bar(self, name: str) -> float | None:
+        bar = _route_bar(self, name)
+        return self.confidence_threshold if bar is None else bar
 
     @property
     def calibrated(self) -> bool:
@@ -187,6 +210,15 @@ class Merge(BaseRouter):
                 )
             )
         return out
+
+
+def _route_bar(router: BaseRouter, name: str) -> float | None:
+    """the highest threshold set on route `name` itself, in this router or those inside it."""
+    if isinstance(router, (Chain, Merge)):
+        bars = [_route_bar(r, name) for r in router.routers]
+    else:
+        bars = [r.confidence_threshold for r in router.routes if r.name == name]
+    return max((b for b in bars if b is not None), default=None)
 
 
 async def _results(

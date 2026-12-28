@@ -19,9 +19,10 @@ from semantic_router.index import (
     PostgresIndex,
     QdrantIndex,
 )
+from semantic_router.index.postgres import IndexType
 from semantic_router.route import Route
 from semantic_router.routers.indexed import _record_metadata
-from semantic_router.schema import SparseEmbedding
+from semantic_router.schema import Metric, SparseEmbedding
 
 DIMS = 3
 
@@ -232,6 +233,40 @@ async def test_query_and_aquery_take_a_sparse_vector_as_a_dict(index_cls, make_i
     _, anames = await index.aquery(**query)
 
     assert names == anames == ["chitchat"]
+
+
+# the query is the "near" record itself; "far" is sqrt(20) away, or 6 by manhattan
+@pytest.mark.parametrize(
+    "metric, near, far",
+    [
+        (Metric.COSINE, 1.0, 0.6),
+        (Metric.DOTPRODUCT, 25.0, 15.0),
+        (Metric.EUCLIDEAN, 1.0, 1 / (1 + 20**0.5)),
+        (Metric.MANHATTAN, 1.0, 1 / (1 + 6)),
+    ],
+    ids=["cosine", "dotproduct", "euclidean", "manhattan"],
+)
+@pytest.mark.parametrize("index_cls", [PostgresIndex, QdrantIndex])
+@pytest.mark.asyncio
+async def test_the_closest_record_scores_highest_on_every_metric(
+    index_cls, metric, near, far, make_index
+):
+    index = make_index(index_cls)
+    index.metric = metric
+    if index_cls is PostgresIndex:
+        index.index_type = IndexType.HNSW  # pgvector's ivfflat has no manhattan
+    index.add(
+        embeddings=[[3.0, 4.0, 0.0], [5.0, 0.0, 0.0]],
+        routes=["near", "far"],
+        utterances=["a", "b"],
+    )
+    vector = np.array([3.0, 4.0, 0.0])
+
+    for scores, names in (
+        index.query(vector=vector, top_k=2),
+        await index.aquery(vector=vector, top_k=2),
+    ):
+        assert dict(zip(names, scores)) == pytest.approx({"near": near, "far": far})
 
 
 def test_delete_index_then_add_recreates_it(index):

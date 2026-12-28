@@ -90,6 +90,18 @@ class TestHybridLocalIndex:
         assert low["b"] == pytest.approx(0.8)
         assert high["b"] == pytest.approx(0.2)
 
+    def test_zero_norm_row_does_not_outrank_match(self):
+        index = hybrid_index()
+        index.add(
+            embeddings=[[0.0, 0.0]],
+            routes=["z"],
+            utterances=["zero"],
+            sparse_embeddings=[SparseEmbedding.from_dict({3: 1.0})],
+        )
+        scores = hybrid_query(index, [1.0, 0.0], {0: 1.0}, alpha=0.5)
+        assert scores.get("z", 0.0) == 0.0
+        assert scores["a"] == pytest.approx(1.0)
+
     def test_scores_stay_at_or_below_one_with_unit_norm_inputs(self):
         index = hybrid_index()
         for alpha in (0.0, 0.3, 0.5, 1.0):
