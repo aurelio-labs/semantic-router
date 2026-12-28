@@ -743,6 +743,53 @@ class PostgresIndex(BaseIndex):
             await conn.rollback()
             raise
 
+    def _update_metadata_query(self) -> str:
+        return f"UPDATE {self._get_table_name()} SET metadata = %s WHERE route = %s"
+
+    def update_metadata(self, route_name: str, metadata: Dict[str, Any]) -> None:
+        """Replaces the metadata on every record of a route.
+
+        :param route_name: Name of the route to update.
+        :type route_name: str
+        :param metadata: The new metadata.
+        :type metadata: Dict[str, Any]
+        """
+        conn = self._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    self._update_metadata_query(), (Jsonb(metadata), route_name)
+                )
+                conn.commit()
+        except psycopg.errors.UndefinedTable:
+            # no table yet, so there is nothing to update
+            conn.rollback()
+        except Exception:
+            conn.rollback()
+            raise
+
+    async def aupdate_metadata(self, route_name: str, metadata: Dict[str, Any]) -> None:
+        """Asynchronously replaces the metadata on every record of a route.
+
+        :param route_name: Name of the route to update.
+        :type route_name: str
+        :param metadata: The new metadata.
+        :type metadata: Dict[str, Any]
+        """
+        conn = await self._aconnect()
+        try:
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    self._update_metadata_query(), (Jsonb(metadata), route_name)
+                )
+            await conn.commit()
+        except psycopg.errors.UndefinedTable:
+            # no table yet, so there is nothing to update
+            await conn.rollback()
+        except Exception:
+            await conn.rollback()
+            raise
+
     def delete(self, route_name: str) -> None:
         """Deletes records with the specified route name.
 

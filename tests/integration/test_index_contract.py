@@ -151,6 +151,63 @@ def test_adding_again_updates_the_route_fields(index):
     assert len(index.get_utterances()) == N_RECORDS
 
 
+def _changed_settings() -> tuple[Route, dict]:
+    # drops the description and a metadata key, so nothing old may be left behind
+    changed = ROUTES[0].model_copy(
+        update={
+            "description": None,
+            "confidence_threshold": 0.5,
+            "metadata": {"owner": "c"},
+        }
+    )
+    return changed, _record_metadata(changed)
+
+
+def _query_for(kwargs: dict, utterance: str) -> dict:
+    i = kwargs["utterances"].index(utterance)
+    query: dict = {"vector": np.array(kwargs["embeddings"][i]), "top_k": 1}
+    if "sparse_embeddings" in kwargs:
+        query["sparse_vector"] = kwargs["sparse_embeddings"][i]
+    return query
+
+
+def test_update_metadata_changes_only_that_routes_settings(index):
+    kwargs = records(index, ROUTES)
+    index.add(**kwargs)
+    query = _query_for(kwargs, "what are your opinions")
+    before, _ = index.query(**query)
+    changed, metadata = _changed_settings()
+
+    index.update_metadata("politics", metadata)
+    index.update_metadata("not stored", metadata)
+
+    assert as_dicts(index.get_routes()) == as_dicts([changed, *ROUTES[1:]])
+    assert [u.metadata for u in index.get_utterances() if u.route == "politics"] == [
+        metadata
+    ] * 2
+    # the vectors are as they were
+    after, names = index.query(**query)
+    assert names == ["politics"]
+    assert after == pytest.approx(before)
+
+
+@pytest.mark.asyncio
+async def test_aupdate_metadata_changes_only_that_routes_settings(index):
+    kwargs = records(index, ROUTES)
+    await index.aadd(**kwargs)
+    query = _query_for(kwargs, "what are your opinions")
+    before, _ = await index.aquery(**query)
+    changed, metadata = _changed_settings()
+
+    await index.aupdate_metadata("politics", metadata)
+    await index.aupdate_metadata("not stored", metadata)
+
+    assert as_dicts(await index.aget_routes()) == as_dicts([changed, *ROUTES[1:]])
+    after, names = await index.aquery(**query)
+    assert names == ["politics"]
+    assert after == pytest.approx(before)
+
+
 def test_delete_removes_only_that_route(index):
     index.add(**records(index, ROUTES))
     index.delete("politics")

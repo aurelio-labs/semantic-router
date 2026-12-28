@@ -1,16 +1,15 @@
 import asyncio
 import multiprocessing
 import os
-from typing import ClassVar
 from uuid import uuid4
 
 import numpy as np
 import pytest
 
 from semantic_router.encoders import DenseEncoder
-from semantic_router.index import LocalIndex
+from semantic_router.index import BaseIndex, LocalIndex
 from semantic_router.route import Route
-from semantic_router.routers import BaseRouter, Chain, IndexedRouter, Merge
+from semantic_router.routers import BaseRouter, Chain, IndexedRouter, Merge, indexed
 
 # each keyword owns an axis, so "refund" is near "charged" and far from "crash"
 AXES = {
@@ -602,43 +601,119 @@ def test_a_router_with_an_old_acall_still_works_when_called():
     assert OldCall(ROUTES)("refund", limit=None)[0].name == "billing"
 
 
-def _assert_billing_updated(router):
-    billing = next(r for r in router.index.get_routes() if r.name == "billing")
-    assert billing.confidence_threshold == 0.9
-    assert billing.description == "billing"
-    assert sorted(billing.utterances) == ["charged twice", "refund please"]
-    rows = router.index.get_utterances()
-    assert [u.metadata["sr_confidence_threshold"] for u in rows] == [0.9, 0.9]
-    assert router._bar("billing") == 0.9
+class RecordingEncoder(FakeEncoder):
+    """keeps what it was asked to encode; anything that isn't text gets its own vector."""
 
-
-def test_adding_to_an_existing_route_updates_its_fields():
-    old = Route(name="billing", utterances=["refund please"], confidence_threshold=0.1)
-    new = Route(
-        name="billing",
-        utterances=["charged twice"],
-        description="billing",
-        confidence_threshold=0.9,
-    )
-
-    router = IndexedRouter(FakeEncoder(), [old])
-    router.add(new)
-    _assert_billing_updated(router)
-
-    index = IndexedRouter(FakeEncoder(), [old]).index
-    _assert_billing_updated(IndexedRouter(FakeEncoder(), [new], index=index))
-
-
-class Pictures(FakeEncoder):
-    multimodal: ClassVar[bool] = True
+    seen: list = []
 
     def __call__(self, docs):
-        return [[0.1, 0.2, 0.3] if isinstance(d, str) else [9, 9, 9] for d in docs]
+        self.seen.extend(docs)
+        text = iter(super().__call__([d for d in docs if isinstance(d, str)]))
+        return [next(text) if isinstance(d, str) else [9, 9, 9] for d in docs]
 
 
-def test_adding_to_a_stored_image_route_keeps_its_vectors():
-    router = IndexedRouter(Pictures(), [Route(name="cats", utterances=[object()])])
+OLD_BILLING = Route(
+    name="billing", utterances=["refund please"], confidence_threshold=0.1
+)
+NEW_BILLING = Route(
+    name="billing",
+    utterances=["charged twice"],
+    description="Money already paid.",
+    confidence_threshold=0.9,
+    metadata={"team": "b"},
+)
 
-    router.add(Route(name="cats", utterances=["a cat"], confidence_threshold=0.9))
+
+def _add(router, route):
+    router.add(route)
+    return router
+
+
+def _aadd(router, route):
+    asyncio.run(router.aadd(route))
+    return router
+
+
+def _reopen(router, route):
+    return IndexedRouter(router.encoder, [route], index=router.index)
+
+
+@pytest.mark.parametrize("write", [_add, _aadd, _reopen])
+def test_adding_to_a_stored_route_updates_its_settings(write):
+    router = IndexedRouter(RecordingEncoder(), [OLD_BILLING])
+    router.encoder.seen.clear()
+
+    router = write(router, NEW_BILLING)
+
+    assert router.encoder.seen == ["charged twice"]
+    (billing,) = router.routes
+    assert sorted(billing.utterances) == ["charged twice", "refund please"]
+    assert billing.model_dump(exclude={"utterances"}) == NEW_BILLING.model_dump(
+        exclude={"utterances"}
+    )
+    first, second = router.index.get_utterances()
+    assert first.metadata == second.metadata
+
+
+@pytest.mark.parametrize("write", [_add, _aadd])
+@pytest.mark.parametrize("utterances", [["refund please"], []])
+def test_changing_only_a_routes_settings_encodes_nothing(write, utterances):
+    router = IndexedRouter(RecordingEncoder(), [OLD_BILLING])
+    router.encoder.seen.clear()
+
+    write(router, NEW_BILLING.model_copy(update={"utterances": utterances}))
+
+    assert router.encoder.seen == []
+    (billing,) = router.routes
+    assert billing.utterances == ["refund please"]
+    assert billing.confidence_threshold == 0.9
+
+
+@pytest.mark.parametrize("write", [_add, _aadd, _reopen])
+def test_changing_a_routes_settings_keeps_its_image_vectors(write):
+    router = IndexedRouter(
+        RecordingEncoder(), [Route(name="billing", utterances=[object()])]
+    )
+
+    router = write(router, NEW_BILLING)
 
     assert router.index.index[0].tolist() == [9, 9, 9]
+    assert router.routes[0].confidence_threshold == 0.9
+
+
+def test_a_failed_encode_leaves_the_stored_settings(monkeypatch):
+    router = IndexedRouter(RecordingEncoder(), [OLD_BILLING])
+
+    def fail(self, docs):
+        raise RuntimeError("encoder down")
+
+    monkeypatch.setattr(RecordingEncoder, "__call__", fail)
+    with pytest.raises(RuntimeError, match="encoder down"):
+        router.add(NEW_BILLING)
+
+    (billing,) = router.index.get_routes()
+    assert billing == OLD_BILLING
+
+
+class NoUpdateIndex(LocalIndex):
+    """a custom index written before update_metadata existed."""
+
+    def update_metadata(self, route_name, metadata):
+        BaseIndex.update_metadata(self, route_name, metadata)
+
+
+@pytest.mark.parametrize("write", [_add, _aadd, _reopen])
+def test_an_index_that_cannot_update_keeps_the_old_settings_and_warns(
+    write, monkeypatch
+):
+    router = IndexedRouter(RecordingEncoder(), [OLD_BILLING], index=NoUpdateIndex())
+    warnings: list[str] = []
+    monkeypatch.setattr(indexed.logger, "warning", warnings.append)
+
+    router = write(router, NEW_BILLING)
+
+    (billing,) = router.routes
+    assert billing.confidence_threshold == 0.1
+    assert len(billing.utterances) == 2
+    (warning,) = warnings
+    assert "NoUpdateIndex" in warning and "'billing' keeps its old" in warning
