@@ -71,6 +71,44 @@ def test_limit_none_returns_every_route_ranked(router):
     assert not picks[0].calibrated
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hybrid", [False, True], ids=["local", "hybrid"])
+async def test_top_k_none_returns_every_stored_utterance(hybrid):
+    kwargs = {}
+    if hybrid:
+        from semantic_router.encoders import BM25Encoder
+
+        kwargs["sparse_encoder"] = BM25Encoder()
+    router = IndexedRouter(FakeEncoder(), ROUTES, top_k=None, **kwargs)
+    expected = {str(u) for route in ROUTES for u in route.utterances}
+
+    sync_picks = router("refund", limit=None, return_utterances=True)
+    async_picks = await router.acall("refund", limit=None, return_utterances=True)
+
+    for picks in (sync_picks, async_picks):
+        matches = [match for pick in picks for match in (pick.matched_utterances or [])]
+        assert len(matches) == len(router.index)
+        assert {match.text for match in matches} == expected
+
+
+@pytest.mark.parametrize("top_k", [0, -1])
+def test_router_rejects_top_k_below_one(top_k):
+    with pytest.raises(ValueError, match="top_k must be at least 1; use top_k=None"):
+        IndexedRouter(FakeEncoder(), ROUTES, top_k=top_k)
+
+
+def test_router_rejects_top_k_none_for_a_remote_index():
+    pytest.importorskip("qdrant_client")
+    from semantic_router.index import QdrantIndex
+
+    index = QdrantIndex(index_name=f"v1-{uuid4().hex[:8]}", dimensions=3)
+    with pytest.raises(
+        ValueError,
+        match="top_k=None is only supported by LocalIndex and HybridLocalIndex",
+    ):
+        IndexedRouter(FakeEncoder(), ROUTES, index=index, top_k=None)
+
+
 def test_add_and_remove_routes(router):
     router.add(Route(name="support", utterances=["call a human", "speak to a person"]))
     assert router("can i call a human").name == "support"

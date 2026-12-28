@@ -21,6 +21,7 @@ from semantic_router.index.base import (
     IndexConfig,
     check_records,
 )
+from semantic_router.linear import _validate_top_k
 from semantic_router.schema import Metric, SparseEmbedding
 from semantic_router.utils.logger import logger
 
@@ -329,6 +330,7 @@ class MongoDbIndex(BaseIndex):
         :return: The scores and route names of the top_k results, and their
             utterances when ``return_utterances`` is True.
         """
+        _validate_top_k(top_k)
         extra = {ROUTE_FIELD: {"$in": route_filter}} if route_filter is not None else {}
         docs = list(self._collection.aggregate(self._pipeline(vector, top_k, extra)))
         scores = np.array([float(d["score"]) for d in docs])

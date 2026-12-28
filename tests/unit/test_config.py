@@ -80,12 +80,12 @@ ROUTES = [
 CALIBRATOR = Calibrator(method="platt", params={"a": [14.2], "b": [-11.1]})
 
 
-def indexed():
+def indexed(top_k: int | None = 3):
     return IndexedRouter(
         encoder=OpenAIEncoder(name="text-embedding-3-small"),
         routes=ROUTES,
         index=LocalIndex(),
-        top_k=3,
+        top_k=top_k,
         aggregation="max",
         confidence_threshold=0.5,
         calibrator=CALIBRATOR,
@@ -93,12 +93,13 @@ def indexed():
     )
 
 
-def hybrid():
+def hybrid(top_k: int | None = 5):
     return IndexedRouter(
         encoder=OpenAIEncoder(name="text-embedding-3-small"),
         sparse_encoder=TfidfEncoder(),
         routes=ROUTES,
         alpha=0.6,
+        top_k=top_k,
     )
 
 
@@ -163,6 +164,24 @@ def test_round_trip(build, fmt, tmp_path):
     assert type(loaded) is type(router)
     assert to_config(loaded) == to_config(router)
     assert [r.to_dict() for r in loaded.routes] == [r.to_dict() for r in router.routes]
+
+
+@pytest.mark.parametrize("fmt", ["yaml", "json"])
+@pytest.mark.parametrize("build", [indexed, hybrid], ids=lambda f: f.__name__)
+def test_top_k_none_round_trip(build, fmt, tmp_path):
+    router = build(top_k=None)
+    path = save(router, tmp_path, fmt)
+    data = (
+        yaml.safe_load(path.read_text())
+        if fmt == "yaml"
+        else json.loads(path.read_text())
+    )
+
+    assert data["top_k"] is None
+    loaded = load_router(path=path)
+    assert isinstance(loaded, IndexedRouter)
+    assert loaded.top_k is None
+    assert to_config(loaded) == to_config(router)
 
 
 @pytest.mark.parametrize("fmt", ["yaml", "json"])

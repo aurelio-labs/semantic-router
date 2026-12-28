@@ -4,7 +4,7 @@ import numpy as np
 from pydantic import ConfigDict, Field
 
 from semantic_router.index.base import BaseIndex, IndexConfig, check_records
-from semantic_router.linear import similarity_matrix, top_scores
+from semantic_router.linear import _validate_top_k, similarity_matrix, top_scores
 from semantic_router.schema import SparseEmbedding, Utterance
 
 
@@ -169,7 +169,7 @@ class LocalIndex(BaseIndex):
     def query(
         self,
         vector: np.ndarray,
-        top_k: int = 5,
+        top_k: int | None = 5,
         route_filter: Optional[List[str]] = None,
         sparse_vector: dict[int, float] | SparseEmbedding | None = None,
         return_utterances: Literal[False] = False,
@@ -179,7 +179,7 @@ class LocalIndex(BaseIndex):
     def query(
         self,
         vector: np.ndarray,
-        top_k: int = 5,
+        top_k: int | None = 5,
         route_filter: Optional[List[str]] = None,
         sparse_vector: dict[int, float] | SparseEmbedding | None = None,
         return_utterances: Literal[True] = ...,
@@ -189,7 +189,7 @@ class LocalIndex(BaseIndex):
     def query(
         self,
         vector: np.ndarray,
-        top_k: int = 5,
+        top_k: int | None = 5,
         route_filter: Optional[List[str]] = None,
         sparse_vector: dict[int, float] | SparseEmbedding | None = None,
         return_utterances: bool = ...,
@@ -197,7 +197,7 @@ class LocalIndex(BaseIndex):
     def query(
         self,
         vector: np.ndarray,
-        top_k: int = 5,
+        top_k: int | None = 5,
         route_filter: Optional[List[str]] = None,
         sparse_vector: dict[int, float] | SparseEmbedding | None = None,
         return_utterances: bool = False,
@@ -206,8 +206,8 @@ class LocalIndex(BaseIndex):
 
         :param vector: The vector to search for.
         :type vector: np.ndarray
-        :param top_k: The number of results to return.
-        :type top_k: int
+        :param top_k: The number of results to return, or None for every result.
+        :type top_k: int | None
         :param route_filter: The routes to filter the search by.
         :type route_filter: Optional[List[str]]
         :param sparse_vector: The sparse vector to search for.
@@ -218,6 +218,7 @@ class LocalIndex(BaseIndex):
             when ``return_utterances=True``.
         :rtype: Tuple[np.ndarray, List[str]] | Tuple[np.ndarray, List[str], List[str]]
         """
+        _validate_top_k(top_k, allow_none=True)
         if self.index is None or self.routes is None or self.utterances is None:
             raise ValueError("Index or routes are not populated.")
         if route_filter is not None:
@@ -248,7 +249,7 @@ class LocalIndex(BaseIndex):
     async def aquery(
         self,
         vector: np.ndarray,
-        top_k: int = 5,
+        top_k: int | None = 5,
         route_filter: Optional[List[str]] = None,
         sparse_vector: dict[int, float] | SparseEmbedding | None = None,
         return_utterances: Literal[False] = False,
@@ -258,7 +259,7 @@ class LocalIndex(BaseIndex):
     async def aquery(
         self,
         vector: np.ndarray,
-        top_k: int = 5,
+        top_k: int | None = 5,
         route_filter: Optional[List[str]] = None,
         sparse_vector: dict[int, float] | SparseEmbedding | None = None,
         return_utterances: Literal[True] = ...,
@@ -268,7 +269,7 @@ class LocalIndex(BaseIndex):
     async def aquery(
         self,
         vector: np.ndarray,
-        top_k: int = 5,
+        top_k: int | None = 5,
         route_filter: Optional[List[str]] = None,
         sparse_vector: dict[int, float] | SparseEmbedding | None = None,
         return_utterances: bool = ...,
@@ -276,7 +277,7 @@ class LocalIndex(BaseIndex):
     async def aquery(
         self,
         vector: np.ndarray,
-        top_k: int = 5,
+        top_k: int | None = 5,
         route_filter: Optional[List[str]] = None,
         sparse_vector: dict[int, float] | SparseEmbedding | None = None,
         return_utterances: bool = False,
@@ -286,8 +287,8 @@ class LocalIndex(BaseIndex):
 
         :param vector: The vector to search for.
         :type vector: np.ndarray
-        :param top_k: The number of results to return.
-        :type top_k: int
+        :param top_k: The number of results to return, or None for every result.
+        :type top_k: int | None
         :param route_filter: The routes to filter the search by.
         :type route_filter: Optional[List[str]]
         :param sparse_vector: The sparse vector to search for.

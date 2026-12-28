@@ -18,6 +18,7 @@ from semantic_router.index.base import (
     check_records,
     distance_to_score,
 )
+from semantic_router.linear import _validate_top_k
 from semantic_router.schema import SparseEmbedding
 from semantic_router.utils.logger import logger
 
@@ -899,6 +900,7 @@ class PineconeIndex(BaseIndex):
         :rtype: Tuple[np.ndarray, List[str]] | Tuple[np.ndarray, List[str], List[str]]
         :raises ValueError: If the index is not populated.
         """
+        _validate_top_k(top_k)
         if self.index is None:
             raise ValueError("Index is not populated.")
         query_vector_list = vector.tolist()
@@ -984,6 +986,7 @@ class PineconeIndex(BaseIndex):
         :rtype: Tuple[np.ndarray, List[str]] | Tuple[np.ndarray, List[str], List[str]]
         :raises ValueError: If the index is not populated.
         """
+        _validate_top_k(top_k)
         if not (await self.ais_ready()):
             raise ValueError("Async index is not initialized.")
         if not self._metric_read:

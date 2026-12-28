@@ -105,3 +105,27 @@ def test_similarity_matrix__preserves_float32_dtype():
     sim_int = similarity_matrix(np.array([1, 0]), np.array([[1, 0], [0, 0]]))
     assert np.issubdtype(sim_int.dtype, np.floating)
     assert np.array_equal(sim_int, np.array([1.0, 0.0]))
+
+
+def test_top_scores_none_returns_every_result():
+    sim = np.array([0.1, 0.9, 0.5, 0.3, 0.7])
+    expected_scores, expected_idx = top_scores(sim, top_k=len(sim))
+
+    scores, idx = top_scores(sim, top_k=None)
+
+    np.testing.assert_array_equal(scores, expected_scores)
+    np.testing.assert_array_equal(idx, expected_idx)
+
+
+def test_top_scores_none_returns_an_empty_result_for_an_empty_input():
+    scores, idx = top_scores(np.array([]), top_k=None)
+
+    assert scores.shape == (0,)
+    assert idx.shape == (0,)
+    assert np.issubdtype(idx.dtype, np.integer)
+
+
+@pytest.mark.parametrize("top_k", [0, -1])
+def test_top_scores_rejects_top_k_below_one(top_k):
+    with pytest.raises(ValueError, match="top_k must be at least 1; use top_k=None"):
+        top_scores(np.array([0.1]), top_k=top_k)

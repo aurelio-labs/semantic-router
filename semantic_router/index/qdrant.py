@@ -12,6 +12,7 @@ from semantic_router.index.base import (
     check_records,
     distance_to_score,
 )
+from semantic_router.linear import _validate_top_k
 from semantic_router.schema import Metric, SparseEmbedding
 from semantic_router.utils.logger import logger
 
@@ -508,6 +509,7 @@ class QdrantIndex(BaseIndex):
             when ``return_utterances=True``.
         :rtype: Tuple[np.ndarray, List[str]] | Tuple[np.ndarray, List[str], List[str]]
         """
+        _validate_top_k(top_k)
         from qdrant_client import QdrantClient, models
 
         self.client: QdrantClient
@@ -599,6 +601,7 @@ class QdrantIndex(BaseIndex):
             when ``return_utterances=True``.
         :rtype: Tuple[np.ndarray, List[str]] | Tuple[np.ndarray, List[str], List[str]]
         """
+        _validate_top_k(top_k)
         from qdrant_client import AsyncQdrantClient, models
 
         self.aclient: Optional[AsyncQdrantClient]
