@@ -1,4 +1,6 @@
 import asyncio
+import multiprocessing
+import os
 from uuid import uuid4
 
 import numpy as np
@@ -111,6 +113,40 @@ def test_hybrid_router_rebuilds_sparse_index_on_add():
     assert len(r.index) == 8
 
 
+@pytest.mark.parametrize(
+    "query", ["", "  \n", "\u200b"], ids=["empty", "space", "zwsp"]
+)
+def test_hybrid_router_answers_a_query_with_no_tokens(query):
+    from semantic_router.encoders import BM25Encoder
+
+    hybrid = IndexedRouter(
+        FakeEncoder(), ROUTES, sparse_encoder=BM25Encoder(), alpha=0.5
+    )
+    dense = IndexedRouter(FakeEncoder(), ROUTES)
+
+    # the sparse side has nothing to score, so the dense side alone decides
+    got, want = hybrid(query), dense(query)
+    assert got.name == want.name
+    assert got.confidence == pytest.approx(want.confidence * 0.5)
+
+
+def test_hybrid_scores_do_not_depend_on_the_length_of_the_embeddings():
+    from semantic_router.encoders import TfidfEncoder
+
+    class LongEncoder(FakeEncoder):
+        def __call__(self, docs):
+            return [[10 * x for x in v] for v in super().__call__(docs)]
+
+    # alpha 1.0 is dense only, so it must score like a dense router: a cosine
+    dense = IndexedRouter(LongEncoder(), ROUTES)("refund crash", limit=None)
+    hybrid = IndexedRouter(
+        LongEncoder(), ROUTES, sparse_encoder=TfidfEncoder(), alpha=1.0
+    )("refund crash", limit=None)
+    assert {c.name: c.confidence for c in hybrid} == pytest.approx(
+        {c.name: c.confidence for c in dense}
+    )
+
+
 def test_sync_call_from_inside_the_router_loop_fails_loudly(router):
     from semantic_router.routers import base
 
@@ -123,6 +159,27 @@ def test_sync_call_from_inside_the_router_loop_fails_loudly(router):
     fut = asyncio.run_coroutine_threadsafe(naughty(), base._loop)
     with pytest.raises(RuntimeError, match="deadlock"):
         fut.result(timeout=5)
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
+@pytest.mark.filterwarnings("ignore:This process:DeprecationWarning")  # 3.12+ on fork
+def test_sync_call_works_in_a_forked_child(router):
+    router("refund")  # the parent now has the shared loop and its thread
+
+    def in_child():
+        assert router("i want a refund").name == "billing"
+
+    # a preforking server (gunicorn --preload, celery) copies the process like this
+    child = multiprocessing.get_context("fork").Process(target=in_child)
+    child.start()
+    child.join(30)
+    hung = child.is_alive()
+    if hung:
+        child.kill()
+        child.join()
+    assert not hung, "the sync call hung in the child"
+    assert child.exitcode == 0
+    assert router("it keeps crashing with an error").name == "technical"
 
 
 X_FIT = ["refund", "charged", "invoice", "crash", "error", "bug"] * 20 + ["hello"] * 30
@@ -157,12 +214,27 @@ def test_add_refits_the_calibrator(router):
     assert router("can i call a human").calibrated
 
 
-def test_remove_refits_with_the_removed_routes_queries_as_no_route(router):
+def test_remove_refits_with_the_removed_routes_queries_as_no_route(router, monkeypatch):
     router.fit(X_FIT, Y_FIT)
     before = router.calibrator
+    afit, refitted = router.afit, []
+
+    async def spy(X, y, method):
+        refitted.append(y)
+        return await afit(X, y, method)
+
+    monkeypatch.setattr(router, "afit", spy)
     router.remove("technical")
     assert router.calibrator is not None and router.calibrator is not before
-    assert "technical" not in router._fit_data[1]
+    assert refitted == [[None if y == "technical" else y for y in Y_FIT]]
+
+
+def test_replacing_a_route_refits_on_its_own_labels(router):
+    router.fit(X_FIT, Y_FIT)
+    before = router("refund").confidence
+    router.remove("billing")
+    router.add(ROUTES[0])
+    assert router("refund").confidence == pytest.approx(before)
 
 
 def test_a_route_change_drops_a_calibrator_it_cannot_refit(monkeypatch):

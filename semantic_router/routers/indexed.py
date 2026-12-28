@@ -82,7 +82,7 @@ def _record_metadata(route: Route, sparse_fit: str | None = None) -> dict:
     return meta
 
 
-def _fit_version(encoder: SparseEncoder, routes: list[Route]) -> int | None:
+def _fit_version(encoder: SparseEncoder, routes: list[Route]) -> int | list | None:
     if not isinstance(encoder, FittableMixin):
         return None
     return encoder._fit_version([str(u) for r in routes for u in r.utterances])
@@ -365,8 +365,9 @@ class IndexedRouter(BaseRouter):
     ) -> QueryResult:
         vec = np.array(dense)
         if sparse is not None:
-            # convex mix: alpha on dense, the rest on sparse, summed inside the hybrid index
-            vec = vec * self.alpha
+            # convex mix: alpha on dense, the rest on sparse, summed inside the hybrid index.
+            # the index keeps the query's length, so make it unit length before weighting
+            vec = vec / (np.linalg.norm(vec) or 1.0) * self.alpha
             sparse = SparseEmbedding.from_dict(
                 {k: v * (1 - self.alpha) for k, v in sparse.to_dict().items()}
             )
