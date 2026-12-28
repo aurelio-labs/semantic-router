@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -20,6 +21,21 @@ T = TypeVar("T")
 
 
 _loop: asyncio.AbstractEventLoop | None = None
+
+
+def _forget_loop() -> None:
+    # a forked child gets `_loop` but not the thread running it, so a coroutine sent there
+    # would never finish. drop it and the child's next sync call starts its own
+    global _loop
+    inherited, _loop = _loop, None
+    if isinstance(inherited, asyncio.BaseEventLoop):  # uvloop's can't be marked
+        # marked closed, not closed: its selector is shared with the parent, and anything
+        # that tidies up a connection on it from here would unregister the parent's socket
+        inherited._closed = True  # type: ignore[attr-defined]
+
+
+if hasattr(os, "register_at_fork"):  # windows has no fork
+    os.register_at_fork(after_in_child=_forget_loop)
 
 
 def run(coro: Coroutine[object, object, T]) -> T:
