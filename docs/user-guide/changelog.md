@@ -3,6 +3,36 @@ title: Changelog
 description: What changed in each Semantic Router release.
 ---
 
+### v1.7.0
+
+`1.7.0` lets local indexes return every match, updates a stored route's settings when you add it again, and fixes two bugs. Check these before you upgrade:
+
+- **You call `fit()` on a `Chain` that has its own `confidence_threshold`:** it can now ask a later router where it used to return no route.
+- **You pass a `top_k` below 1:** that's now an error. Use `top_k=None` for every result.
+- **You add routes that are already stored, with new settings:** on a dense router the new settings now take effect.
+
+If none of these is you, there's nothing to change in code written for `1.6.0`.
+
+#### New: `top_k=None` returns every result
+
+- `LocalIndex`, `HybridLocalIndex` and an `IndexedRouter` that uses one accept `top_k=None`, which is useful for reranking. Saving and loading the router keeps it. The remote indexes need a number, so `None` raises an error there. ([#900](https://github.com/aurelio-labs/semantic-router/issues/900), [#924](https://github.com/aurelio-labs/semantic-router/pull/924))
+- A `top_k` below 1 raises a `ValueError` on every index. On local indexes, `0` used to return everything by accident.
+
+#### New: Adding a stored route again updates its settings
+
+- On a dense `IndexedRouter`, adding a route that was already in the index kept its old `confidence_threshold`, `description` and `metadata`. They're now updated on the stored records, and only new utterances are encoded. ([#890](https://github.com/aurelio-labs/semantic-router/pull/890))
+- This also applies when you build a router on an existing index: the settings you pass replace the stored ones.
+- Indexes have new `update_metadata()` and `aupdate_metadata()` methods. They're optional on a custom index: without them, a stored route keeps its old settings and the router logs a warning.
+
+#### Fix: A fitted chain asks the next router instead of dropping its answer
+
+- A `Chain` with its own `confidence_threshold` could stop at a router, lower that router's confidence with its own calibration, and then return no route. It now moves on to the next router. ([#905](https://github.com/aurelio-labs/semantic-router/issues/905), [#931](https://github.com/aurelio-labs/semantic-router/pull/931))
+- **What to do:** if you call `fit()` on such a chain, calibrate each router in it first, then fit the chain again. Its later routers can be asked more often, which matters if one is a paid model. Chains you never fitted behave as before.
+
+#### Fix: Deleting a Pinecone route no longer deletes its namesakes
+
+- On `PineconeIndex`, deleting the route `a` also deleted a route called `a#b`. Only the route you name is deleted now. ([#922](https://github.com/aurelio-labs/semantic-router/issues/922), [#923](https://github.com/aurelio-labs/semantic-router/pull/923))
+
 ### v1.6.0
 
 `1.6.0` fixes two bugs in hybrid routing, and each can change which route you get:
