@@ -198,7 +198,7 @@ class IndexedConfig(_Strict):
     encoder: EncoderConfig
     sparse_encoder: EncoderConfig | None = None
     alpha: float = 0.7
-    top_k: int = 5
+    top_k: int | None = 5
     aggregation: Aggregation = "mean"
     index: IndexConfig = IndexConfig()
     confidence_threshold: float | None = None

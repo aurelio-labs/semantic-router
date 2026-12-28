@@ -19,6 +19,7 @@ from semantic_router.encoders.base import (
 )
 from semantic_router.index import BaseIndex, HybridLocalIndex, LocalIndex
 from semantic_router.index.base import _takes_utterances, to_routes
+from semantic_router.linear import _validate_top_k
 from semantic_router.route import Route
 from semantic_router.routers.base import (
     BaseRouter,
@@ -144,7 +145,7 @@ class IndexedRouter(BaseRouter):
         index: BaseIndex | None = None,
         sparse_encoder: SparseEncoder | None = None,
         alpha: float = 0.7,
-        top_k: int = 5,
+        top_k: int | None = 5,
         aggregation: Aggregation = "mean",
         confidence_threshold: float | None = None,
         calibrator: Calibrator | None = None,
@@ -166,6 +167,9 @@ class IndexedRouter(BaseRouter):
         if index is None:
             index = HybridLocalIndex() if sparse_encoder else LocalIndex()
         self.index = index
+        _validate_top_k(
+            top_k, allow_none=isinstance(index, (LocalIndex, HybridLocalIndex))
+        )
         # build synchronously so a constructed router is ready to call; the given routes
         # are upserted onto whatever the index already holds
         stored: list[Utterance] = (
