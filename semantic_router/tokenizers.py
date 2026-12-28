@@ -157,7 +157,8 @@ class PretrainedTokenizer(BaseTokenizer):
             texts, add_special_tokens=self.add_special_tokens
         )
 
-        return np.array([e.ids for e in encodings])
+        # an int dtype even with no tokens at all (a blank text), as the ids index arrays
+        return np.array([e.ids for e in encodings], dtype=np.int64)
 
 
 class TokenizerFactory:

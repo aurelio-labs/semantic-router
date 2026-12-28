@@ -113,6 +113,23 @@ def test_hybrid_router_rebuilds_sparse_index_on_add():
     assert len(r.index) == 8
 
 
+@pytest.mark.parametrize(
+    "query", ["", "  \n", "\u200b"], ids=["empty", "space", "zwsp"]
+)
+def test_hybrid_router_answers_a_query_with_no_tokens(query):
+    from semantic_router.encoders import BM25Encoder
+
+    hybrid = IndexedRouter(
+        FakeEncoder(), ROUTES, sparse_encoder=BM25Encoder(), alpha=0.5
+    )
+    dense = IndexedRouter(FakeEncoder(), ROUTES)
+
+    # the sparse side has nothing to score, so the dense side alone decides
+    got, want = hybrid(query), dense(query)
+    assert got.name == want.name
+    assert got.confidence == pytest.approx(want.confidence * 0.5)
+
+
 def test_sync_call_from_inside_the_router_loop_fails_loudly(router):
     from semantic_router.routers import base
 
