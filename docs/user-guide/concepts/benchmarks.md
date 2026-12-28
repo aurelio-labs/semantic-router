@@ -5,6 +5,8 @@ description: Accuracy, calibration and latency of every router type on CLINC150,
 
 How the router types compare on one task, all measured the same way by [`benchmarks/accuracy.py`](https://github.com/aurelio-labs/semantic-router/blob/main/benchmarks/accuracy.py). The raw results are in [`benchmarks/results/accuracy.json`](https://github.com/aurelio-labs/semantic-router/blob/main/benchmarks/results/accuracy.json).
 
+To see how it does at choosing an LLM for each question, read [routing between LLMs](model-routing).
+
 ## The task
 
 [CLINC150](https://github.com/clinc/oos-eval) is an intent dataset with an out-of-scope class: queries that match none of the intents, which a router should turn away.
