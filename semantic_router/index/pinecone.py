@@ -27,6 +27,11 @@ def clean_route_name(route_name: str) -> str:
     return route_name.strip().replace(" ", "-")
 
 
+def _filter_route_ids(ids: list[str], clean_route: str) -> list[str]:
+    # Route names may contain "#". Only the last "#" separates the utterance hash.
+    return [vid for vid in ids if vid.rpartition("#")[0] == clean_route]
+
+
 class DeleteRequest(BaseModel):
     ids: list[str] | None = None
     delete_all: bool = False
@@ -692,7 +697,7 @@ class PineconeIndex(BaseIndex):
         """
         clean_route = clean_route_name(route_name)
         ids, _ = self._get_all(prefix=f"{clean_route}#")
-        return ids
+        return _filter_route_ids(ids, clean_route)
 
     async def _async_get_route_ids(self, route_name: str):
         """Get the IDs of the routes in the index.
@@ -704,7 +709,7 @@ class PineconeIndex(BaseIndex):
         """
         clean_route = clean_route_name(route_name)
         ids, _ = await self._async_get_all(prefix=f"{clean_route}#")
-        return ids
+        return _filter_route_ids(ids, clean_route)
 
     def _get_all(self, prefix: Optional[str] = None, include_metadata: bool = False):
         """Retrieves all vector IDs from the Pinecone index using pagination.

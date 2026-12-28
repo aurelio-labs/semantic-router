@@ -168,6 +168,27 @@ async def test_adelete_removes_only_that_route(index):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("use_async", [False, True], ids=["delete", "adelete"])
+async def test_pinecone_delete_matches_last_separator(make_index, use_async):
+    index = make_index(PineconeIndex)
+    routes = [
+        Route(name="a", utterances=["one", "two"]),
+        Route(name="a#b", utterances=["three"]),
+        Route(name="a#b#c", utterances=["four"]),
+    ]
+    index.add(**records(index, routes))
+
+    for name, count, remaining in [
+        ("a", 2, routes[1:]),
+        ("a", 0, routes[1:]),
+        ("a#b", 1, routes[2:]),
+    ]:
+        deleted = await index.adelete(name) if use_async else index.delete(name)
+        assert len(deleted) == count
+        assert as_dicts(index.get_routes()) == as_dicts(remaining)
+
+
+@pytest.mark.asyncio
 async def test_an_index_that_was_never_written_has_no_routes(index):
     assert index.get_routes() == []
     assert await index.aget_routes() == []
