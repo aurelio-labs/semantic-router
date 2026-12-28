@@ -16,6 +16,7 @@ class TfidfEncoder(SparseEncoder, FittableMixin):
     idf: np.ndarray = np.array([])
     # TODO: add option to use default params like with BM25Encoder
     word_index: Dict = {}
+    _unseen_idf: float = 0.0
 
     def __init__(self, name: str | None = None):
         if name is None:
@@ -34,8 +35,11 @@ class TfidfEncoder(SparseEncoder, FittableMixin):
         tf = self._compute_tf(docs)
         tfidf = tf * self.idf
         # L2-normalize after weighting, so a query·document score is a cosine in
-        # [0, 1], the same range as the dense scores it is blended with
-        norms = np.linalg.norm(tfidf, axis=1, keepdims=True)
+        # [0, 1], the same range as the dense scores it is blended with. Words that no
+        # utterance contains can't match, but they count in the length: without them a
+        # query that shares one word with a route would score like a full match
+        unseen = self._unseen_norms(docs) * self._unseen_idf
+        norms = np.sqrt((tfidf**2).sum(axis=1) + unseen**2)[:, np.newaxis]
         tfidf = np.divide(tfidf, norms, out=np.zeros_like(tfidf), where=norms != 0)
         return self._array_to_sparse_embeddings(tfidf)
 
@@ -57,6 +61,8 @@ class TfidfEncoder(SparseEncoder, FittableMixin):
         if len(self.word_index) == 0:
             raise ValueError(f"Too little data to fit {self.__class__.__name__}.")
         self.idf = self._compute_idf(docs)
+        # the idf below, for a word in none of the utterances
+        self._unseen_idf = float(np.log(1 + len(docs)) + 1)
 
     def _fit_version(self, texts: List[str]) -> int | None:
         # 2: up to 1.4.1 only ASCII punctuation was removed, so a corpus with any other
@@ -88,10 +94,20 @@ class TfidfEncoder(SparseEncoder, FittableMixin):
             for word, count in word_counts.items():
                 if word in self.word_index:
                     tf[i, self.word_index[word]] = count
-        # L2 normalization; a doc with no words in the index stays all zero
-        norms = np.linalg.norm(tf, axis=1, keepdims=True)
-        tf = np.divide(tf, norms, out=np.zeros_like(tf), where=norms != 0)
         return tf
+
+    def _unseen_norms(self, docs: List[str]) -> np.ndarray:
+        """L2 norm of each doc's counts of the words that no utterance contains."""
+        return np.sqrt(
+            [
+                sum(
+                    n**2
+                    for w, n in Counter(d.split()).items()
+                    if w not in self.word_index
+                )
+                for d in docs
+            ]
+        )
 
     def _compute_idf(self, docs: List[str]) -> np.ndarray:
         if len(self.word_index) == 0:
