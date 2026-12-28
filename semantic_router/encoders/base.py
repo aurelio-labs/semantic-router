@@ -104,10 +104,12 @@ class FittableMixin:
     def fit(self, routes: list[Route]):
         pass
 
-    def _fit_version(self, texts: list[str]) -> int | None:
-        """a number to raise when a release makes `fit` give a different model for these
-        texts, so an index filled by an older release is encoded again. None for texts
-        whose model hasn't changed: their stored rows stay valid."""
+    def _fit_version(self, texts: list[str]) -> int | list | None:
+        """what the stored rows depend on besides these texts, as a JSON value: a number
+        to raise when a release makes `fit` give a different model for them, or the
+        settings the encoder was built with. An index filled under another value is
+        encoded again. None for a model that hasn't changed and has default settings:
+        its stored rows stay valid."""
         return None
 
 
