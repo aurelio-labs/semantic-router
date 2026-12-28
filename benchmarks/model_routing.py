@@ -41,6 +41,7 @@ import subprocess
 from concurrent.futures import ProcessPoolExecutor
 from importlib.metadata import version
 from pathlib import Path
+from typing import Any, Literal
 
 import numpy as np
 from model_routing_data import load
@@ -56,7 +57,9 @@ OUT = RESULTS / "model_routing.json"
 # upper edges of the cheap and mid bands, $ per 1,000 questions
 BANDS = {"llmrouterbench": (10, 50), "routerbench": (0.15, 1.5)}
 N_EXAMPLES = 25
-TOP_KS, AGGREGATIONS = (5, 10, 20), ("mean", "max", "sum")
+TOP_KS = (5, 10, 20)
+Aggregation = Literal["mean", "max", "sum"]
+AGGREGATIONS: tuple[Aggregation, ...] = ("mean", "max", "sum")
 THRESHOLDS = [
     0.0,
     0.3,
@@ -133,7 +136,7 @@ def tiers(d: Data, name: str) -> tuple[list[int], int]:
 
 def search(
     routes: list[Route], texts: np.ndarray, kinds: np.ndarray
-) -> tuple[int, str]:
+) -> tuple[int, Aggregation]:
     """the top_k and aggregation that put the most of these questions on their own route."""
     of = np.array([i for i, r in enumerate(routes) for _ in r.utterances])
     names = np.array([r.name for r in routes], dtype=object)
@@ -146,11 +149,12 @@ def search(
         sim = np.take_along_axis(sims, top, 1)[:, :, None]
         hit = of[top][:, :, None] == np.arange(len(routes))
         total, n = (sim * hit).sum(1), hit.sum(1)
-        for how, score in {
+        scores: dict[Aggregation, np.ndarray] = {
             "mean": total / np.maximum(n, 1),
             "max": np.where(hit, sim, -np.inf).max(1),
             "sum": total,
-        }.items():
+        }
+        for how, score in scores.items():
             right = names[np.where(n > 0, score, -np.inf).argmax(1)] == kinds
             if right.mean() > best[0]:
                 best = (float(right.mean()), k, how)
@@ -240,6 +244,7 @@ def make_setup(name: str, d: Data) -> tuple[dict, dict]:
     runs, routers = {}, {}
     for without in [None, *sorted(set(t.bench))]:
         router, calib, found = build(t, without)
+        assert router.calibrator is not None
         names, conf = ask(router, t.text[calib])
         runs[str(without)] = {
             **found,
@@ -384,7 +389,7 @@ def measure(d: Data, setup: dict, picked: dict, average: str) -> dict:
             "score": round(float(point[0, i] - ms[0]), 5),
             "score_ci": interval(draws[:, i] - ds),
         }
-        against = {}
+        against: dict[str, dict[str, Any]] = {}
         for m in d.models:
             j = at[f"always {m}"]
             diff = point[0, i : i + 2] - point[0, j : j + 2]
@@ -462,7 +467,7 @@ def _args(sub: tuple[Data, dict], setup: dict) -> tuple[Data, dict, dict]:
 def _by_benchmark(d: Data, picked: dict, setup: dict) -> dict:
     tier = [d.models.index(m) for m in setup["tiers"]]
     rows = np.arange(len(d.text))
-    out = {
+    out: dict[str, Any] = {
         f"always {d.models[t]}": [
             round(float(d.score[:, t].mean()), 4),
             round(float(d.cost[:, t].mean()) * 1000, 4),
