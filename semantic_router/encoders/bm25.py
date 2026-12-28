@@ -89,6 +89,7 @@ class BM25Encoder(SparseEncoder, FittableMixin, AsymmetricSparseMixin):
     b: float = 0.75
     corpus_size: int | None = None
     _tokenizer: BaseTokenizer | None
+    _default_tokenizer: bool = False
     _avg_doc_len: np.float64 | float | None
     _documents_containing_word: np.ndarray | None
 
@@ -113,6 +114,7 @@ class BM25Encoder(SparseEncoder, FittableMixin, AsymmetricSparseMixin):
         if use_default_params and not tokenizer:
             logger.info("Initializing default BM25 model parameters.")
             self._tokenizer = PretrainedTokenizer("google-bert/bert-base-uncased")
+            self._default_tokenizer = True
         elif tokenizer is not None:
             self._tokenizer = tokenizer
         else:
@@ -152,6 +154,17 @@ class BM25Encoder(SparseEncoder, FittableMixin, AsymmetricSparseMixin):
         self._documents_containing_word = documents_containing_word
 
         return self
+
+    def _fit_version(self, texts: List[str]) -> list | None:
+        # `encode_documents` uses k1, b and the token ids, so rows stored under others
+        # don't match this encoder's queries. The ids stand for the tokenizer, as not
+        # every tokenizer can describe itself; sorted, as the order of texts can vary
+        ids = None
+        if self._tokenizer is not None and not self._default_tokenizer:
+            ids = np.asarray(self._tokenizer.tokenize(sorted(texts), pad=True)).tolist()
+        if ids is None and (self.k1, self.b) == (1.5, 0.75):
+            return None
+        return [float(self.k1), float(self.b), ids]
 
     def _tf(self, docs: np.ndarray) -> np.ndarray:
         """Returns term frequency of query terms in trained corpus

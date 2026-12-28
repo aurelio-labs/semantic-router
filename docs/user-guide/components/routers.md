@@ -88,7 +88,7 @@ Without an `index`, a hybrid router uses a `HybridLocalIndex`. The only remote i
 
 The dense encoder alone scores .95 and 1.0 on these sets, which have no keyword-heavy routes. Sparse earns its place when queries hinge on exact terms like product codes and names. Measure on your own queries with [`evaluate()`](../features/calibration#measure-it) before you lower `alpha`.
 
-A *fitted* sparse encoder such as `BM25Encoder` learns its vocabulary from your utterances. So when the utterances change, through `add()`, `remove()` or a new router that brings new ones, it refits and re-encodes every stored utterance, overwriting each record in place. A router built on an index that already holds its routes writes nothing.
+A *fitted* sparse encoder such as `BM25Encoder` learns its vocabulary from your utterances. So when the utterances change, through `add()`, `remove()` or a new router that brings new ones, it refits and re-encodes every stored utterance, overwriting each record in place. A router built on an index that already holds its routes writes nothing. The exception is a `BM25Encoder` with another `k1`, `b` or tokenizer than the index was filled with: it re-encodes every stored utterance once. An index filled by `1.5.1` or earlier doesn't record those settings, so if you filled it with your own and now go back to the defaults, rebuild it.
 
 ## DecisionRouter
 
