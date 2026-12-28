@@ -1,6 +1,7 @@
 {
  "semantic_router": "1.6.0",
  "setup_commit": "ef8a2d14da92260fa116b71928d0d8a6bef3382b",
+ "code_commit": "0c67f96da47ded2bd41740783504322e40161a70",
  "embedding_spend_usd": 0.1918,
  "llmrouterbench": {
   "dropped_for_a_failed_call": 202,
@@ -1030,8 +1031,8 @@
       "fallback": 0.0,
       "mix": {
        "qwen3-235b-a22b-2507": 0.0,
-       "gpt-5": 0.5908,
-       "gemini-2.5-pro": 0.4092
+       "gpt-5": 0.7447,
+       "gemini-2.5-pro": 0.2553
       }
      },
      "saver": {
@@ -1047,9 +1048,9 @@
       ],
       "fallback": 0.0,
       "mix": {
-       "qwen3-235b-a22b-2507": 0.3615,
-       "gpt-5": 0.5908,
-       "gemini-2.5-pro": 0.0478
+       "qwen3-235b-a22b-2507": 0.2038,
+       "gpt-5": 0.7447,
+       "gemini-2.5-pro": 0.0515
       }
      },
      "random, same mix as quality": {
@@ -3831,11 +3832,11 @@
        58.424598,
        67.148954
       ],
-      "fallback": 0.1472,
+      "fallback": 0.0608,
       "mix": {
-       "qwen3-235b-a22b-2507": 0.0051,
-       "gpt-5": 0.5187,
-       "gemini-2.5-pro": 0.4762
+       "qwen3-235b-a22b-2507": 0.003,
+       "gpt-5": 0.7044,
+       "gemini-2.5-pro": 0.2926
       }
      },
      "saver": {
@@ -3849,11 +3850,11 @@
        50.618908,
        56.895375
       ],
-      "fallback": 0.0172,
+      "fallback": 0.0889,
       "mix": {
-       "qwen3-235b-a22b-2507": 0.1406,
-       "gpt-5": 0.7301,
-       "gemini-2.5-pro": 0.1293
+       "qwen3-235b-a22b-2507": 0.0754,
+       "gpt-5": 0.7302,
+       "gemini-2.5-pro": 0.1944
       }
      },
      "random, same mix as quality": {
@@ -6653,11 +6654,11 @@
        5.830309,
        7.71481
       ],
-      "fallback": 0.037,
+      "fallback": 0.1459,
       "mix": {
        "mistralai/mixtral-8x7b-chat": 0.0,
-       "zero-one-ai/Yi-34B-Chat": 0.0127,
-       "gpt-4-1106-preview": 0.9873
+       "zero-one-ai/Yi-34B-Chat": 0.076,
+       "gpt-4-1106-preview": 0.924
       }
      },
      "saver": {
@@ -6673,9 +6674,9 @@
       ],
       "fallback": 0.0,
       "mix": {
-       "mistralai/mixtral-8x7b-chat": 0.0082,
-       "zero-one-ai/Yi-34B-Chat": 0.0149,
-       "gpt-4-1106-preview": 0.9769
+       "mistralai/mixtral-8x7b-chat": 0.0698,
+       "zero-one-ai/Yi-34B-Chat": 0.0825,
+       "gpt-4-1106-preview": 0.8476
       }
      },
      "random, same mix as quality": {
@@ -9205,11 +9206,11 @@
        5.794422,
        7.677999
       ],
-      "fallback": 0.3721,
+      "fallback": 0.3326,
       "mix": {
-       "mistralai/mixtral-8x7b-chat": 0.0058,
-       "zero-one-ai/Yi-34B-Chat": 0.0047,
-       "gpt-4-1106-preview": 0.9895
+       "mistralai/mixtral-8x7b-chat": 0.0021,
+       "zero-one-ai/Yi-34B-Chat": 0.0406,
+       "gpt-4-1106-preview": 0.9573
       }
      },
      "saver": {
@@ -9225,9 +9226,9 @@
       ],
       "fallback": 0.0,
       "mix": {
-       "mistralai/mixtral-8x7b-chat": 0.0169,
-       "zero-one-ai/Yi-34B-Chat": 0.0127,
-       "gpt-4-1106-preview": 0.9704
+       "mistralai/mixtral-8x7b-chat": 0.0071,
+       "zero-one-ai/Yi-34B-Chat": 0.1044,
+       "gpt-4-1106-preview": 0.8885
       }
      },
      "random, same mix as quality": {
