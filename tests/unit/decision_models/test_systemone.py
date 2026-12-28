@@ -6,6 +6,7 @@ import os
 import pytest
 
 from semantic_router.decision_models import (
+    DecisionModelsDecisionModel,
     NaceDecisionModel,
     SystemOneDecisionModel,
     TypeSafeDecisionModel,
@@ -237,6 +238,43 @@ def test_nace_missing_api_key_fails_at_construction(monkeypatch):
     monkeypatch.delenv("NACE_API_KEY", raising=False)
     with pytest.raises(ValueError, match="NACE_API_KEY"):
         NaceDecisionModel()
+
+
+# --- Decision Models: the same protocol, with its own defaults and key ---
+
+
+def dm(session, **kwargs):
+    return DecisionModelsDecisionModel(api_key="k", session=session, **kwargs)
+
+
+def test_decisionmodels_url_and_defaults():
+    m = DecisionModelsDecisionModel(api_key="k")
+    assert m.url == "https://api.decisionmodels.io/v1/systemone"
+    assert m.name == "reax-1.5" and m.type == "decisionmodels"
+    assert m.timeout == 35.0
+
+
+def test_decisionmodels_request_carries_the_model_the_key_and_text_only():
+    s = FakeSession(answer({"billing": 0.9, "technical": 0.1}))
+    r = DecisionRouter(model=dm(s), routes=ROUTES)
+    assert r("why was i charged twice").name == "billing"
+    assert s.calls[0]["model"] == "reax-1.5"
+    assert set(s.calls[0]) == {"state", "model", "questions"}
+    assert s.headers[0] == {"Authorization": "Bearer k"}
+
+
+def test_decisionmodels_reads_its_key_from_the_environment(monkeypatch):
+    monkeypatch.setenv("DECISIONMODELS_API_KEY", "dm-env-SECRET")
+    m = DecisionModelsDecisionModel()
+    assert m.api_key == "dm-env-SECRET"
+    assert "dm-env-SECRET" not in repr(m)
+    assert "dm-env-SECRET" not in json.dumps(m.model_dump(mode="json"))
+
+
+def test_decisionmodels_missing_api_key_fails_at_construction(monkeypatch):
+    monkeypatch.delenv("DECISIONMODELS_API_KEY", raising=False)
+    with pytest.raises(ValueError, match="DECISIONMODELS_API_KEY"):
+        DecisionModelsDecisionModel()
 
 
 # --- against a real local http server, so session reuse across sync calls is exercised ---

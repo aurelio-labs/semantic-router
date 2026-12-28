@@ -16,6 +16,7 @@ from semantic_router import (
 from semantic_router.calibration import Calibrator
 from semantic_router.config import from_config, to_config
 from semantic_router.decision_models import (
+    DecisionModelsDecisionModel,
     GLiNER2DecisionModel,
     NaceDecisionModel,
     TypeSafeDecisionModel,
@@ -33,9 +34,16 @@ SECRETS = {
     "OPENAI_API_KEY": "sk-env-SECRET",
     "JEV_API_KEY": "jev-env-SECRET",
     "NACE_API_KEY": "nace-env-SECRET",
+    "DECISIONMODELS_API_KEY": "dm-env-SECRET",
     "POSTGRES_CONNECTION_STRING": "postgresql://u:pg-env-SECRET@localhost:5432/db",
 }
-PASSED_SECRETS = ["jev-arg-SECRET", "nace-arg-SECRET", "qd-arg-SECRET", "pg-arg-SECRET"]
+PASSED_SECRETS = [
+    "jev-arg-SECRET",
+    "nace-arg-SECRET",
+    "dm-arg-SECRET",
+    "qd-arg-SECRET",
+    "pg-arg-SECRET",
+]
 
 
 def fake_embed(self, docs, truncate=True):
@@ -120,6 +128,13 @@ def decision():
 def nace_decision():
     return DecisionRouter(
         model=NaceDecisionModel(api_key="nace-arg-SECRET", timeout=5.0),
+        routes=ROUTES,
+    )
+
+
+def decisionmodels_decision():
+    return DecisionRouter(
+        model=DecisionModelsDecisionModel(api_key="dm-arg-SECRET", timeout=5.0),
         routes=ROUTES,
     )
 
@@ -233,6 +248,29 @@ def test_a_default_nace_model_writes_only_its_type_and_name():
     assert config["model"] == {"type": "nace", "name": "drex-max"}
 
 
+@pytest.mark.parametrize("fmt", ["yaml", "json"])
+def test_a_decisionmodels_decision_router_round_trips(fmt, tmp_path):
+    router = decisionmodels_decision()
+    path = save(router, tmp_path, fmt)
+    data = yaml.safe_load(path.read_text())
+    assert data["model"] == {
+        "type": "decisionmodels",
+        "name": "reax-1.5",
+        "timeout": 5.0,
+    }
+    loaded = load_router(path=path)
+    assert isinstance(loaded.model, DecisionModelsDecisionModel)
+    # the key came from the environment, not the file
+    assert loaded.model.api_key == SECRETS["DECISIONMODELS_API_KEY"]
+    assert to_config(loaded) == to_config(router)
+
+
+def test_a_default_decisionmodels_model_writes_only_its_type_and_name():
+    router = DecisionRouter(model=DecisionModelsDecisionModel(), routes=ROUTES)
+    config = to_config(router).model_dump(mode="json")
+    assert config["model"] == {"type": "decisionmodels", "name": "reax-1.5"}
+
+
 def test_a_1_0_0_decision_file_says_what_changed():
     old = {"router_type": "decision", "model": "jev-latest", "routes": []}
     with pytest.raises(ValueError, match="model: {type: typesafe"):
@@ -298,7 +336,17 @@ def test_no_secrets_in_the_file(fmt, tmp_path):
         ),
     )
     text = save(
-        Merge(routers=[postgres, qdrant, decision(), nace_decision()]), tmp_path, fmt
+        Merge(
+            routers=[
+                postgres,
+                qdrant,
+                decision(),
+                nace_decision(),
+                decisionmodels_decision(),
+            ]
+        ),
+        tmp_path,
+        fmt,
     ).read_text()
     for secret in [*SECRETS.values(), *PASSED_SECRETS]:
         assert secret not in text

@@ -58,7 +58,7 @@ The model holds the connection settings:
 
 ## Use another server
 
-`TypeSafeDecisionModel` is TypeSafe's Jev with its defaults filled in, and `NaceDecisionModel` does the same for nace.ai's Drex (key from `NACE_API_KEY`). For a Laya or Von deployment, or a server of your own that speaks `/v1/systemone`, use `SystemOneDecisionModel` and say where it is:
+`TypeSafeDecisionModel` is TypeSafe's Jev with its defaults filled in, `NaceDecisionModel` does the same for nace.ai's Drex (key from `NACE_API_KEY`), and `DecisionModelsDecisionModel` does the same for Decision Models' REAX (key from `DECISIONMODELS_API_KEY`). For a Laya or Von deployment, or a server of your own that speaks `/v1/systemone`, use `SystemOneDecisionModel` and say where it is:
 
 ```python
 from semantic_router.decision_models import SystemOneDecisionModel

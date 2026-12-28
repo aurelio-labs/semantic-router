@@ -12,6 +12,7 @@ from semantic_router.decision_models.base import (  # isort: skip
 )
 from semantic_router.decision_models.gliner2 import GLiNER2DecisionModel
 from semantic_router.decision_models.systemone import (
+    DecisionModelsDecisionModel,
     NaceDecisionModel,
     SystemOneDecisionModel,
     TypeSafeDecisionModel,
@@ -19,6 +20,7 @@ from semantic_router.decision_models.systemone import (
 
 __all__ = [
     "DecisionModel",
+    "DecisionModelsDecisionModel",
     "GLiNER2DecisionModel",
     "NaceDecisionModel",
     "SystemOneDecisionModel",

@@ -197,3 +197,18 @@ class NaceDecisionModel(SystemOneDecisionModel):
 
     api_key_env: ClassVar[str | None] = "NACE_API_KEY"
     requires_key: ClassVar[bool] = True
+
+
+class DecisionModelsDecisionModel(SystemOneDecisionModel):
+    """Decision Models' `/v1/systemone` API. Reads `DECISIONMODELS_API_KEY` when no key is passed.
+
+    :param name: The Decision Models model to call.
+    """
+
+    type: str = "decisionmodels"
+    name: str = "reax-1.5"
+    base_url: str = "https://api.decisionmodels.io"
+    timeout: float = 35.0
+
+    api_key_env: ClassVar[str | None] = "DECISIONMODELS_API_KEY"
+    requires_key: ClassVar[bool] = True
