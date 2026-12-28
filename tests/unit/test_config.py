@@ -63,8 +63,9 @@ def offline(monkeypatch, mocker):
     mocker.patch.object(OpenAIEncoder, "__call__", fake_embed)
     mocker.patch.object(OpenAIEncoder, "acall", fake_aembed)
     # a router reads its routes from the index once it's built; these postgres indexes
-    # hold fake credentials, so stand in an empty table for that read
+    # hold fake credentials, so stand in an empty table for those reads
     mocker.patch.object(PostgresIndex, "get_routes", return_value=[])
+    mocker.patch.object(PostgresIndex, "get_utterances", return_value=[])
 
 
 ROUTES = [

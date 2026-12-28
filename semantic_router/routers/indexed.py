@@ -83,6 +83,20 @@ def _record_metadata(route: Route, sparse_fit: str | None = None) -> dict:
     return meta
 
 
+def _outdated(rows: list[Utterance], routes: list[Route]) -> list[Route]:
+    """the given routes that have a stored row with other settings."""
+    stored: dict[str, list[dict]] = {}
+    for row in rows:
+        # the fit mark is about the row's vector, not one of the route's settings
+        meta = {k: v for k, v in row.metadata.items() if k != _SPARSE_FIT}
+        stored.setdefault(row.route, []).append(meta)
+    return [
+        r
+        for r in routes
+        if any(meta != _record_metadata(r) for meta in stored.get(r.name, []))
+    ]
+
+
 def _fit_version(encoder: SparseEncoder, routes: list[Route]) -> int | list | None:
     if not isinstance(encoder, FittableMixin):
         return None
@@ -158,12 +172,23 @@ class IndexedRouter(BaseRouter):
         )
         # build synchronously so a constructed router is ready to call; the given routes
         # are upserted onto whatever the index already holds
-        stored: list[Utterance] = (
-            self.index.get_utterances()
-            if isinstance(self.sparse_encoder, FittableMixin)
+        given = list(routes)
+        stored = (
+            self._stored()
+            if given or isinstance(self.sparse_encoder, FittableMixin)
             else []
         )
-        self._upsert(stored, list(routes))
+        self._upsert(stored, given)
+        if not isinstance(self.sparse_encoder, FittableMixin):
+            # the utterances given were just written with their route's settings; its
+            # other stored rows still hold the old ones
+            written = {(r.name, str(u)) for r in given for u in r.utterances}
+            rest = [u for u in stored if (u.route, str(u.utterance)) not in written]
+            for route in _outdated(rest, given):
+                try:
+                    self.index.update_metadata(route.name, _record_metadata(route))
+                except NotImplementedError:
+                    _warn_settings_kept(self.index, route.name)
         self.refresh()
 
     @property
@@ -303,17 +328,68 @@ class IndexedRouter(BaseRouter):
         if records is not None:
             self.index.add(**records)
 
+    def _stored(self) -> list[Utterance]:
+        """every row in the index, read fresh. a custom index may only list its routes:
+        then there are no rows to compare, and a dense router just writes what it's given.
+        a fitted sparse encoder can't do without them."""
+        try:
+            return self.index.get_utterances()
+        except NotImplementedError:
+            if isinstance(self.sparse_encoder, FittableMixin):
+                raise
+            return []
+
+    async def _astored(self) -> list[Utterance]:
+        try:
+            return await self.index.aget_utterances()
+        except NotImplementedError:
+            if isinstance(self.sparse_encoder, FittableMixin):
+                raise
+            return []
+
     async def _on_add(self, routes: list[Route]) -> None:
         # read the stored routes fresh: another router may have written since this one
-        stored: list[Utterance] = []
+        stored = (
+            await asyncio.to_thread(self._stored)
+            if in_sync_call()
+            else await self._astored()
+        )
         if isinstance(self.sparse_encoder, FittableMixin):
-            stored = (
-                await asyncio.to_thread(self.index.get_utterances)
-                if in_sync_call()
-                else await self.index.aget_utterances()
-            )
-        await asyncio.to_thread(self._upsert, stored, routes, True)
+            await asyncio.to_thread(self._upsert, stored, routes, True)
+        else:
+            await self._add_dense(stored, routes)
         await self.arefresh()
+
+    async def _add_dense(self, stored: list[Utterance], routes: list[Route]) -> None:
+        # a route with new settings has them updated in place, so only the utterances
+        # the index doesn't hold are encoded. an image is always encoded: the index
+        # keeps its text form, which can't tell whether it's the same image
+        changed = {r.name: r for r in _outdated(stored, routes)}
+        held = {(u.route, u.utterance) for u in stored if isinstance(u.utterance, str)}
+        new = [
+            r.model_copy(
+                update={
+                    "utterances": [
+                        u
+                        for u in r.utterances
+                        if not isinstance(u, str) or (r.name, u) not in held
+                    ]
+                }
+            )
+            if r.name in changed
+            else r
+            for r in routes
+        ]
+        await asyncio.to_thread(self._index, new)
+        for name, route in changed.items():
+            meta = _record_metadata(route)
+            try:
+                if in_sync_call():
+                    await asyncio.to_thread(self.index.update_metadata, name, meta)
+                else:
+                    await self.index.aupdate_metadata(name, meta)
+            except NotImplementedError:
+                _warn_settings_kept(self.index, name)
 
     async def _on_remove(self, name: str) -> None:
         records = None
@@ -466,6 +542,14 @@ class IndexedRouter(BaseRouter):
                 )
             )
         )
+
+
+def _warn_settings_kept(index: BaseIndex, name: str) -> None:
+    logger.warning(
+        f"{type(index).__name__} can't update a stored route in place, so {name!r} keeps "
+        "its old confidence_threshold, description and metadata. implement "
+        "update_metadata on the index, or remove the route and add it again."
+    )
 
 
 _warned: set[type] = set()

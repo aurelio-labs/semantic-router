@@ -113,6 +113,21 @@ class LocalIndex(BaseIndex):
         self.metadata = np.array(metas, dtype=object)
         return positions
 
+    def update_metadata(self, route_name: str, metadata: Dict[str, Any]) -> None:
+        """Replaces the metadata on every stored record of a route.
+
+        :param route_name: Name of the route to update.
+        :type route_name: str
+        :param metadata: The new metadata.
+        :type metadata: Dict[str, Any]
+        """
+        if self.routes is None or self.metadata is None:
+            return
+        rows = self.metadata.copy()
+        for i in np.flatnonzero(self.routes == route_name):
+            rows[i] = dict(metadata)
+        self.metadata = rows
+
     def get_utterances(self) -> List[Utterance]:
         """Gets every record stored in the index as an Utterance.
 

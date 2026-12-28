@@ -1,3 +1,4 @@
+import asyncio
 import inspect
 from typing import (
     Any,
@@ -135,6 +136,32 @@ class BaseIndex(BaseModel):
             sparse_embeddings=sparse_embeddings,
             **kwargs,
         )
+
+    def update_metadata(self, route_name: str, metadata: Dict[str, Any]) -> None:
+        """Replaces the metadata on every stored record of a route, and leaves the
+        vectors as they are. A route the index doesn't hold is left alone.
+
+        Optional: without it, a route that is already stored keeps its old settings
+        when it's added again, and the router logs a warning.
+
+        :param route_name: Name of the route to update.
+        :type route_name: str
+        :param metadata: The new metadata, in the same form as one ``metadata_list``
+            entry of ``add``.
+        :type metadata: Dict[str, Any]
+        """
+        raise NotImplementedError("This index can't update metadata in place.")
+
+    async def aupdate_metadata(self, route_name: str, metadata: Dict[str, Any]) -> None:
+        """Async :meth:`update_metadata`. By default it runs the sync method in a
+        thread.
+
+        :param route_name: Name of the route to update.
+        :type route_name: str
+        :param metadata: The new metadata.
+        :type metadata: Dict[str, Any]
+        """
+        await asyncio.to_thread(self.update_metadata, route_name, metadata)
 
     def get_utterances(self) -> List[Utterance]:
         """Gets every record stored in the index as an Utterance.

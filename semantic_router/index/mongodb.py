@@ -250,6 +250,13 @@ class MongoDbIndex(BaseIndex):
             batch_size=batch_size,
         )
 
+    def update_metadata(self, route_name: str, metadata: Dict[str, Any]) -> None:
+        """Replace the metadata on every record of one route."""
+        self._collection.update_many(
+            self._scope({ROUTE_FIELD: route_name}),
+            {"$set": {METADATA_FIELD: dict(metadata)}},
+        )
+
     # ---------------------------------------------------------------- query
 
     def _scope(self, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
