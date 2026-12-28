@@ -24,6 +24,7 @@ from semantic_router.index.base import (
     IndexConfig,
     check_records,
 )
+from semantic_router.linear import _validate_top_k
 from semantic_router.schema import Metric, SparseEmbedding
 from semantic_router.utils.logger import logger
 
@@ -900,6 +901,7 @@ class PostgresIndex(BaseIndex):
             when ``return_utterances=True``.
         :rtype: Tuple[np.ndarray, List[str]] | Tuple[np.ndarray, List[str], List[str]]
         """
+        _validate_top_k(top_k)
         conn = self._connect()
         query, params = self._search_query(
             vector, top_k, route_filter, include_utterances=return_utterances
@@ -974,6 +976,7 @@ class PostgresIndex(BaseIndex):
             when ``return_utterances=True``.
         :rtype: Tuple[np.ndarray, List[str]] | Tuple[np.ndarray, List[str], List[str]]
         """
+        _validate_top_k(top_k)
         conn = await self._aconnect()
         query, params = self._search_query(
             vector, top_k, route_filter, include_utterances=return_utterances

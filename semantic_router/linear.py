@@ -26,16 +26,35 @@ def similarity_matrix(xq: np.ndarray, index: np.ndarray) -> np.ndarray:
     )
 
 
-def top_scores(sim: np.ndarray, top_k: int = 5) -> Tuple[np.ndarray, np.ndarray]:
+def _validate_top_k(top_k: int | None, allow_none: bool = False) -> None:
+    """Validate a top_k value before an index performs a query."""
+    if top_k is None:
+        if not allow_none:
+            raise ValueError(
+                "top_k=None is only supported by LocalIndex and HybridLocalIndex; "
+                "this index requires a positive integer."
+            )
+        return
+    if top_k < 1:
+        raise ValueError(
+            "top_k must be at least 1; use top_k=None to return all results "
+            "on local indexes."
+        )
+
+
+def top_scores(sim: np.ndarray, top_k: int | None = 5) -> Tuple[np.ndarray, np.ndarray]:
     """Get the top scores and indices from a similarity matrix.
 
     :param sim: A similarity matrix.
-    :param top_k: The number of top scores to get.
+    :param top_k: The number of top scores to get, or None for every result.
     :return: The top scores and indices.
     :rtype: Tuple[np.ndarray, np.ndarray]
     """
-    top_k = min(top_k, sim.shape[0])
-    idx = np.argpartition(sim, -top_k)[-top_k:]
+    _validate_top_k(top_k, allow_none=True)
+    if top_k is None and sim.shape[0] == 0:
+        return sim, np.array([], dtype=int)
+    effective_top_k = sim.shape[0] if top_k is None else min(top_k, sim.shape[0])
+    idx = np.argpartition(sim, -effective_top_k)[-effective_top_k:]
     scores = sim[idx]
     # np.argpartition only guarantees the correct top-k set, not their order,
     # so sort the selected results ascending by score before returning.

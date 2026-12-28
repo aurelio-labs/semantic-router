@@ -188,6 +188,55 @@ async def test_aquery_finds_the_nearest_route(index):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("top_k", [0, -1])
+@pytest.mark.parametrize("route_filter", [None, ["politics"]], ids=["all", "filtered"])
+async def test_top_k_below_one_is_rejected_before_any_index_work(
+    index, top_k, route_filter
+):
+    query: dict = {
+        "vector": np.ones(DIMS),
+        "top_k": top_k,
+        "route_filter": route_filter,
+    }
+    if isinstance(index, HybridLocalIndex):
+        query["sparse_vector"] = {0: 1.0}
+
+    with pytest.raises(ValueError, match="top_k must be at least 1; use top_k=None"):
+        index.query(**query)
+    with pytest.raises(ValueError, match="top_k must be at least 1; use top_k=None"):
+        await index.aquery(**query)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "index_cls",
+    [PineconeIndex, PostgresIndex, QdrantIndex, MongoDbIndex],
+    ids=lambda c: c.__name__,
+)
+@pytest.mark.parametrize("route_filter", [None, ["politics"]], ids=["all", "filtered"])
+async def test_remote_indexes_reject_top_k_none_before_any_index_work(
+    index_cls, make_index, route_filter
+):
+    index = make_index(index_cls)
+    query = {
+        "vector": np.ones(DIMS),
+        "top_k": None,
+        "route_filter": route_filter,
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="top_k=None is only supported by LocalIndex and HybridLocalIndex",
+    ):
+        index.query(**query)
+    with pytest.raises(
+        ValueError,
+        match="top_k=None is only supported by LocalIndex and HybridLocalIndex",
+    ):
+        await index.aquery(**query)
+
+
+@pytest.mark.asyncio
 async def test_query_returns_the_matched_utterances_when_asked(index):
     kwargs = records(index, ROUTES)
     index.add(**kwargs)

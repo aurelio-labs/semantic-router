@@ -4,6 +4,7 @@ import numpy as np
 from numpy.linalg import norm
 
 from semantic_router.index.local import LocalIndex
+from semantic_router.linear import _validate_top_k
 from semantic_router.schema import SparseEmbedding
 from semantic_router.utils.logger import logger
 
@@ -87,7 +88,7 @@ class HybridLocalIndex(LocalIndex):
     def query(
         self,
         vector: np.ndarray,
-        top_k: int = 5,
+        top_k: int | None = 5,
         route_filter: Optional[List[str]] = None,
         sparse_vector: dict[int, float] | SparseEmbedding | None = None,
         return_utterances: Literal[False] = False,
@@ -97,7 +98,7 @@ class HybridLocalIndex(LocalIndex):
     def query(
         self,
         vector: np.ndarray,
-        top_k: int = 5,
+        top_k: int | None = 5,
         route_filter: Optional[List[str]] = None,
         sparse_vector: dict[int, float] | SparseEmbedding | None = None,
         return_utterances: Literal[True] = ...,
@@ -107,7 +108,7 @@ class HybridLocalIndex(LocalIndex):
     def query(
         self,
         vector: np.ndarray,
-        top_k: int = 5,
+        top_k: int | None = 5,
         route_filter: Optional[List[str]] = None,
         sparse_vector: dict[int, float] | SparseEmbedding | None = None,
         return_utterances: bool = ...,
@@ -115,7 +116,7 @@ class HybridLocalIndex(LocalIndex):
     def query(
         self,
         vector: np.ndarray,
-        top_k: int = 5,
+        top_k: int | None = 5,
         route_filter: Optional[List[str]] = None,
         sparse_vector: dict[int, float] | SparseEmbedding | None = None,
         return_utterances: bool = False,
@@ -124,8 +125,8 @@ class HybridLocalIndex(LocalIndex):
 
         :param vector: The query vector to search for.
         :type vector: np.ndarray
-        :param top_k: The number of top results to return, defaults to 5.
-        :type top_k: int, optional
+        :param top_k: The number of top results to return, or None for every result.
+        :type top_k: int | None, optional
         :param route_filter: A list of route names to filter the search results, defaults to None.
         :type route_filter: Optional[List[str]], optional
         :param sparse_vector: The sparse vector to search for, must be provided.
@@ -133,6 +134,7 @@ class HybridLocalIndex(LocalIndex):
         :param return_utterances: If True, also return the matched utterance texts.
         :type return_utterances: bool
         """
+        _validate_top_k(top_k, allow_none=True)
         if route_filter:
             raise ValueError("Route filter is not supported for HybridLocalIndex.")
 
@@ -158,9 +160,14 @@ class HybridLocalIndex(LocalIndex):
             # calculate sparse vec similarity
             sim_s = np.array(self._sparse_index_dot_product(xq_s))
             total_sim = sim_d + sim_s
-            # get indices of top_k records
-            top_k = min(top_k, total_sim.shape[0])
-            idx = np.argpartition(total_sim, -top_k)[-top_k:]
+            # get indices of top_k records; None follows the old all-results path
+            effective_top_k = (
+                total_sim.shape[0] if top_k is None else min(top_k, total_sim.shape[0])
+            )
+            if top_k is None and effective_top_k == 0:
+                idx = np.array([], dtype=int)
+            else:
+                idx = np.argpartition(total_sim, -effective_top_k)[-effective_top_k:]
             scores = total_sim[idx]
             # get the utterance categories (route names)
             route_names = (
@@ -186,7 +193,7 @@ class HybridLocalIndex(LocalIndex):
     async def aquery(
         self,
         vector: np.ndarray,
-        top_k: int = 5,
+        top_k: int | None = 5,
         route_filter: Optional[List[str]] = None,
         sparse_vector: dict[int, float] | SparseEmbedding | None = None,
         return_utterances: Literal[False] = False,
@@ -196,7 +203,7 @@ class HybridLocalIndex(LocalIndex):
     async def aquery(
         self,
         vector: np.ndarray,
-        top_k: int = 5,
+        top_k: int | None = 5,
         route_filter: Optional[List[str]] = None,
         sparse_vector: dict[int, float] | SparseEmbedding | None = None,
         return_utterances: Literal[True] = ...,
@@ -206,7 +213,7 @@ class HybridLocalIndex(LocalIndex):
     async def aquery(
         self,
         vector: np.ndarray,
-        top_k: int = 5,
+        top_k: int | None = 5,
         route_filter: Optional[List[str]] = None,
         sparse_vector: dict[int, float] | SparseEmbedding | None = None,
         return_utterances: bool = ...,
@@ -214,7 +221,7 @@ class HybridLocalIndex(LocalIndex):
     async def aquery(
         self,
         vector: np.ndarray,
-        top_k: int = 5,
+        top_k: int | None = 5,
         route_filter: Optional[List[str]] = None,
         sparse_vector: dict[int, float] | SparseEmbedding | None = None,
         return_utterances: bool = False,
@@ -225,8 +232,8 @@ class HybridLocalIndex(LocalIndex):
 
         :param vector: The query vector to search for.
         :type vector: np.ndarray
-        :param top_k: The number of top results to return, defaults to 5.
-        :type top_k: int, optional
+        :param top_k: The number of top results to return, or None for every result.
+        :type top_k: int | None, optional
         :param route_filter: A list of route names to filter the search results, defaults to None.
         :type route_filter: Optional[List[str]], optional
         :param sparse_vector: The sparse vector to search for, must be provided.
