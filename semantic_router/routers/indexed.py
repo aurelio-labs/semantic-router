@@ -365,8 +365,9 @@ class IndexedRouter(BaseRouter):
     ) -> QueryResult:
         vec = np.array(dense)
         if sparse is not None:
-            # convex mix: alpha on dense, the rest on sparse, summed inside the hybrid index
-            vec = vec * self.alpha
+            # convex mix: alpha on dense, the rest on sparse, summed inside the hybrid index.
+            # the index keeps the query's length, so make it unit length before weighting
+            vec = vec / (np.linalg.norm(vec) or 1.0) * self.alpha
             sparse = SparseEmbedding.from_dict(
                 {k: v * (1 - self.alpha) for k, v in sparse.to_dict().items()}
             )
