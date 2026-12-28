@@ -385,7 +385,7 @@ def measure(d: Data, setup: dict, picked: dict, average: str) -> dict:
             },
         )
         out["systems"][f"random, same mix as {p}"] = cell(ms[0], mc[0], ds, dc)
-        gain = {
+        gain: dict[str, Any] = {
             "score": round(float(point[0, i] - ms[0]), 5),
             "score_ci": interval(draws[:, i] - ds),
         }
