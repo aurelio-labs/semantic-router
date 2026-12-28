@@ -3,6 +3,18 @@ title: Changelog
 description: What changed in each Semantic Router release.
 ---
 
+### v1.5.1
+
+`1.5.1` fixes five bugs in calibration, sync calls after a fork, hybrid routing with BM25, and `PineconeIndex`. There's nothing to change in code written for `1.5.0`.
+
+#### Fixes
+
+- Sync calls work in a forked process, as with `gunicorn --preload` or Celery's prefork pool. After one sync call in the parent, every sync call in a child used to wait forever. Closing a `SystemOneDecisionModel` in a child also returns now, with uvloop too, and leaves the parent's connections open. ([#888](https://github.com/aurelio-labs/semantic-router/issues/888), [#889](https://github.com/aurelio-labs/semantic-router/pull/889))
+- `fit(method="platt")` calibrates scores that cover a wide range. With scores spread over tens or more, as with `aggregation="sum"` or dot products of vectors that aren't unit length, confidences used to end up at 0 or 1. If that's your router, call `fit()` again. ([#910](https://github.com/aurelio-labs/semantic-router/pull/910))
+- A calibrated router that has a route removed and added again, under the same name, gets that route's labels back when it refits. They used to count as "no route", which lowered the route's confidence. If the new route means something else, call `fit()` again. ([#907](https://github.com/aurelio-labs/semantic-router/issues/907), [#908](https://github.com/aurelio-labs/semantic-router/pull/908))
+- A hybrid router with a `BM25Encoder` answers an empty or whitespace-only query from its dense scores. It used to raise an `IndexError`. ([#915](https://github.com/aurelio-labs/semantic-router/pull/915))
+- `PineconeIndex` counts its vectors correctly when its namespace is empty or is the default one. `describe()` used to raise a `KeyError`, and `len(index)` returned 0 for the default namespace when `namespace` was `None`. ([#911](https://github.com/aurelio-labs/semantic-router/pull/911))
+
 ### v1.5.0
 
 `1.5.0` has three fixes, and each can change which route you get:

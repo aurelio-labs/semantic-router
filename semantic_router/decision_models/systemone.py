@@ -55,8 +55,10 @@ class SystemOneDecisionModel(DecisionModel):
 
     _session: aiohttp.ClientSession | None = PrivateAttr(default=None)
     _loop: asyncio.AbstractEventLoop | None = PrivateAttr(default=None)
+    _pid: int = PrivateAttr(default=0)  # the process that owns `_session`
 
     def model_post_init(self, __context: Any) -> None:
+        self._pid = os.getpid()
         if self.api_key is None and self.api_key_env:
             self.api_key = os.environ.get(self.api_key_env) or None
         if self.api_key is None and self.requires_key:
@@ -81,6 +83,7 @@ class SystemOneDecisionModel(DecisionModel):
             self._session = aiohttp.ClientSession(
                 timeout=aiohttp.ClientTimeout(total=self.timeout)
             )
+            self._pid = os.getpid()
         self._loop = loop
         body = {"state": state, "model": self.name, "questions": questions}
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
@@ -113,7 +116,20 @@ class SystemOneDecisionModel(DecisionModel):
 
         return list(await asyncio.gather(*(one(s) for s in states)))
 
+    def _forget_inherited_session(self) -> bool:
+        # a forked child inherits the session and the loop it lives on, but not the thread
+        # running that loop, so nothing can be scheduled there. the sockets are shared with
+        # the parent too: drop our reference and let the parent close them
+        if self._pid == os.getpid():
+            return False
+        self._session = None
+        self._loop = None
+        self._pid = os.getpid()
+        return True
+
     async def aclose(self) -> None:
+        if self._forget_inherited_session():
+            return
         if self._session is None or self._session.closed or self._loop is None:
             return
         if self._loop is asyncio.get_running_loop():
@@ -132,6 +148,8 @@ class SystemOneDecisionModel(DecisionModel):
         # imported here: the routers package imports this one
         from semantic_router.routers.base import run
 
+        if self._forget_inherited_session():
+            return
         loop = self._loop
         if self._session is None or self._session.closed or loop is None:
             return
