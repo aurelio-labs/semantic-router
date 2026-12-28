@@ -5,7 +5,7 @@ description: Does picking an LLM per question beat always calling the same one? 
 
 You can use Semantic Router to choose which LLM answers each question: one route per kind of task, and a model for each route. On [LLMRouterBench](https://huggingface.co/datasets/NPULH/LLMRouterBench), with a route for each kind of task, it scored 1.4 points higher than always using Gemini 2.5 Pro, the best-scoring single model, at 41% lower cost.
 
-That only holds when your routes match your traffic. With no route for the task, there was no clear gain over picking models at random.
+That only holds when your routes match your traffic. When we left a benchmark out of the router's examples and tuning, the best-quality setting had no clear gain, averaged over questions, over picking at random with the same mix of models.
 
 ## Results
 
@@ -17,7 +17,7 @@ That only holds when your routes match your traffic. With no route for the task,
 | **Router, money saver** | **60.7%** (59.5–62.0) | **$25.79** |
 | Always Gemini 2.5 Pro | 60.2% (58.9–61.4) | $59.59 |
 | Random, same mix as best quality | 59.5% (58.3–60.6) | $43.24 |
-| Always GPT-5 | 59.0% (57.7–60.3) | $31.91 |
+| Always GPT-5 | 59.1% (57.7–60.3) | $31.91 |
 | Random, same mix as money saver | 57.6% (56.5–58.7) | $22.18 |
 | Always Qwen3-235B | 54.9% (53.7–56.2) | $1.34 |
 | Best possible pick for every question | 75.9% (74.8–77.0) | $11.53 |
@@ -30,15 +30,24 @@ The two router rows use the same routes with different models behind them. **Bes
 
 ## When no route fits
 
-We also left out one benchmark at a time, so the router had never seen its questions. For eight of the ten, that removed the only route for that kind of task.
+We also left out one benchmark at a time, so the router's examples, calibration and settings never used its questions. For eight of the ten, that removed the only route for that kind of task.
+
+The three models are shared across these runs. We chose them, and the default model, once, using tuning questions from every benchmark, including the one left out. So this tests new questions for the router, not a fresh choice of models. Leaving SimpleQA out of that choice, for example, would have changed both the cheap model and the default.
 
 | | Score | Cost per 1,000 questions |
 |---|---|---|
 | Best quality, benchmark left out | 60.0% | $42.60 |
-| Random, same mix | 59.6% | $44.94 |
+| Random, same mix as best quality | 59.6% | $44.94 |
+| Money saver, benchmark left out | 59.4% | $32.30 |
+| Random, same mix as money saver | 58.6% | $31.19 |
 | Always Gemini 2.5 Pro | 60.2% | $59.59 |
+| Always GPT-5 | 59.1% | $31.91 |
 
-The 0.4-point lead over random is within the noise (-0.2 to 1.0). Add a route for each kind of task you expect, and [fit](../features/calibration) on real queries.
+- **Best quality:** its 0.4-point lead over random is within the noise (-0.2 to 1.0).
+- **Money saver:** its 0.8-point lead over random is small but clear (0.2 to 1.4). It still scores below Gemini 2.5 Pro.
+- **Counting every benchmark equally, this swaps:** best quality leads random by a clear 1.7 points (0.9 to 2.6), and money saver's 0.7-point lead is within the noise (-0.5 to 1.7).
+
+Add a route for each kind of task you expect, and [fit](../features/calibration) on real queries.
 
 ## Set it up
 
