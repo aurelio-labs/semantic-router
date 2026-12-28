@@ -7,8 +7,8 @@ description: What changed in each Semantic Router release.
 
 `1.7.0` lets local indexes return every match, updates a stored route's settings when you add it again, and fixes two bugs. Check these before you upgrade:
 
-- **You call `fit()` on a `Chain` that has its own `confidence_threshold`:** it can now ask a later router where it used to return no route.
-- **You pass a `top_k` below 1:** that's now an error. Use `top_k=None` for every result.
+- **You use a `Chain` that has its own `confidence_threshold` and a calibrator, fitted or loaded:** it can now ask a later router where it used to return no route.
+- **You pass a `top_k` below 1:** that's now an error. Use `None` for every result on a local index, or a positive number on a remote one.
 - **You add routes that are already stored, with new settings:** on a dense router the new settings now take effect.
 
 If none of these is you, there's nothing to change in code written for `1.6.0`.
@@ -21,17 +21,17 @@ If none of these is you, there's nothing to change in code written for `1.6.0`.
 #### New: Adding a stored route again updates its settings
 
 - On a dense `IndexedRouter`, adding a route that was already in the index kept its old `confidence_threshold`, `description` and `metadata`. They're now updated on the stored records, and only new utterances are encoded. ([#890](https://github.com/aurelio-labs/semantic-router/pull/890))
-- This also applies when you build a router on an existing index: the settings you pass replace the stored ones.
-- Indexes have new `update_metadata()` and `aupdate_metadata()` methods. They're optional on a custom index: without them, a stored route keeps its old settings and the router logs a warning.
+- Building a router on an existing index updates the settings too. As before, it also encodes the utterances you pass.
+- Indexes have new `update_metadata()` and `aupdate_metadata()` methods. They're optional on a custom index: without them, a stored route keeps its old settings and the router logs a warning. An index that can't list its records with `get_utterances()` works as before, with no warning.
 
 #### Fix: A fitted chain asks the next router instead of dropping its answer
 
-- A `Chain` with its own `confidence_threshold` could stop at a router, lower that router's confidence with its own calibration, and then return no route. It now moves on to the next router. ([#905](https://github.com/aurelio-labs/semantic-router/issues/905), [#931](https://github.com/aurelio-labs/semantic-router/pull/931))
-- **What to do:** if you call `fit()` on such a chain, calibrate each router in it first, then fit the chain again. Its later routers can be asked more often, which matters if one is a paid model. Chains you never fitted behave as before.
+- A `Chain` with its own `confidence_threshold` could stop at a router, lower that router's confidence with its own calibration, and then return no route. It now moves on to the next router. This applies when the router it stopped at has no threshold of its own for that route. ([#905](https://github.com/aurelio-labs/semantic-router/issues/905), [#931](https://github.com/aurelio-labs/semantic-router/pull/931))
+- **What to do:** nothing is required, but check the results and the cost, because later routers can be asked more often. If you fit the chain with `fit()` or `afit()`, calibrate each router in it first. Chains without a calibrator behave as before.
 
 #### Fix: Deleting a Pinecone route no longer deletes its namesakes
 
-- On `PineconeIndex`, deleting the route `a` also deleted a route called `a#b`. Only the route you name is deleted now. ([#922](https://github.com/aurelio-labs/semantic-router/issues/922), [#923](https://github.com/aurelio-labs/semantic-router/pull/923))
+- On `PineconeIndex`, deleting the route `a` also deleted a route called `a#b`. Only the route you name is deleted now. Routes that were already deleted this way have to be added again. ([#922](https://github.com/aurelio-labs/semantic-router/issues/922), [#923](https://github.com/aurelio-labs/semantic-router/pull/923))
 
 ### v1.6.0
 
