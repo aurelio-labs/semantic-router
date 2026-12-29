@@ -5,11 +5,12 @@ description: What changed in each Semantic Router release.
 
 ### v1.7.0
 
-`1.7.0` lets local indexes return every match, updates a stored route's settings when you add it again, and fixes two bugs. Check these before you upgrade:
+`1.7.0` lets local indexes return every match, updates a stored route's settings when you add it again, and fixes four bugs. Check these before you upgrade:
 
 - **You use a `Chain` that has its own `confidence_threshold` and a calibrator, fitted or loaded:** it can now ask a later router where it used to return no route.
-- **You pass a `top_k` below 1:** that's now an error. Use `None` for every result on a local index, or a positive number on a remote one.
+- **You pass a `top_k` below 1:** that's now an error. Use `None` for every result on a local index, or a positive integer on a remote one.
 - **You add routes that are already stored, with new settings:** on a dense router the new settings now take effect.
+- **You add a route to a `DecisionRouter` under a name it already has:** the new route now replaces the old one.
 
 If none of these is you, there's nothing to change in code written for `1.6.0`.
 
@@ -32,6 +33,14 @@ If none of these is you, there's nothing to change in code written for `1.6.0`.
 #### Fix: Deleting a Pinecone route no longer deletes its namesakes
 
 - On `PineconeIndex`, deleting the route `a` also deleted a route called `a#b`. Only the route you name is deleted now. Routes that were already deleted this way have to be added again. ([#922](https://github.com/aurelio-labs/semantic-router/issues/922), [#923](https://github.com/aurelio-labs/semantic-router/pull/923))
+
+#### Fix: Adding a route again to a `DecisionRouter` replaces it
+
+- Both copies used to stay in `routes`, and the old `confidence_threshold` still decided. The new route now replaces the old one whole and keeps its place. This covers `add()`, `aadd()`, and a list that names the same route twice, where the last one wins. ([#919](https://github.com/aurelio-labs/semantic-router/issues/919), [#933](https://github.com/aurelio-labs/semantic-router/pull/933))
+
+#### Fix: `OpenAIEncoder` truncates long texts that contain special tokens
+
+- A text over the token limit that contained a special token such as `<|endoftext|>` raised a `ValueError`. It's now truncated like any other long text. ([#936](https://github.com/aurelio-labs/semantic-router/pull/936))
 
 ### v1.6.0
 
