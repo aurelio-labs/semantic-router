@@ -18,7 +18,28 @@ from semantic_router.routers.base import (
 from semantic_router.schema import MatchedUtterance
 
 
-class Chain(BaseRouter):
+class _Composite(BaseRouter):
+    """a router made of routers. it holds no routes of its own, so `add` and `remove`
+    go to every router inside."""
+
+    routers: list[BaseRouter]
+
+    async def aadd(self, routes: Route | Sequence[Route]) -> None:
+        new = [routes] if isinstance(routes, Route) else list(routes)
+        for r in self.routers:
+            await r.aadd(new)
+        await self._refit()
+
+    async def aremove(self, name: str) -> None:
+        for r in self.routers:
+            await r.aremove(name)
+        await self._refit()
+
+    def _route_names(self) -> set[str]:
+        return {name for r in self.routers for name in r._route_names()}
+
+
+class Chain(_Composite):
     """try routers in order; the first whose best confidence clears its bar answers.
 
     The bars of the router that answered decide which routes are returned. The chain's own
@@ -132,7 +153,7 @@ class Chain(BaseRouter):
         return [out[i] for i in range(len(queries))]
 
 
-class Merge(BaseRouter):
+class Merge(_Composite):
     """ask every router at once and take a weighted mean of their confidences per route.
 
     A route's bar is its own threshold, the highest if several routers set one, else the

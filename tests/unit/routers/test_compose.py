@@ -342,3 +342,53 @@ def test_a_failed_fit_keeps_a_chains_calibrator():
     with pytest.raises(ValueError):
         chain.fit(X, y)
     assert chain.calibrator is before
+
+
+class Exact(BaseRouter):
+    """scores 1.0 for a route that lists the query, else 0.0"""
+
+    async def _scores(self, query):
+        return {r.name: float(query in r.utterances) for r in self.routes}
+
+
+@pytest.mark.parametrize("composite", [Chain, Merge])
+def test_add_and_remove_reach_every_router(composite):
+    routers = [Exact(ROUTES), Exact(ROUTES)]
+    combined = composite(routers=routers, confidence_threshold=0.5)
+
+    combined.add(Route(name="c", utterances=["c"]))
+    assert [[r.name for r in x.routes] for x in routers] == [["a", "b", "c"]] * 2
+    assert combined("c").name == "c"
+
+    combined.remove("a")
+    assert [[r.name for r in x.routes] for x in routers] == [["b", "c"]] * 2
+    assert combined("a").name is None
+
+
+def test_add_and_remove_reach_routers_nested_deeper():
+    leaves = [Exact(ROUTES) for _ in range(3)]
+    chain = Chain(routers=[leaves[0], Merge(routers=leaves[1:])])
+
+    chain.add(Route(name="c", utterances=["c"]))
+    chain.remove("a")
+
+    assert [[r.name for r in x.routes] for x in leaves] == [["b", "c"]] * 3
+
+
+def test_a_route_change_refits_a_composite_with_every_routers_labels(monkeypatch):
+    # the routers hold different routes, so the first one's names aren't all of them
+    chain = Chain(
+        routers=[Exact([ROUTES[0]]), Exact([ROUTES[1]])], confidence_threshold=0.5
+    )
+    X, y = ["a", "b", "x", "y"], ["a", "b", None, None]
+    chain.fit(X, y)
+    afit, refitted = Chain.afit, []
+
+    async def spy(self, X, y, method):
+        refitted.append(y)
+        return await afit(self, X, y, method)
+
+    monkeypatch.setattr(Chain, "afit", spy)
+    chain.add(Route(name="c", utterances=["c"]))
+
+    assert refitted == [y]

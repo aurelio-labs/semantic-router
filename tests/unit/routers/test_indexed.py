@@ -780,3 +780,17 @@ def test_a_dense_router_works_on_an_index_that_cannot_list_its_rows(write):
     router = write(router, Route(name="crash", utterances=["it crashed"]))
     assert {r.name for r in router.routes} == {"billing", "crash"}
     assert router("refund").name == "billing"
+
+
+@pytest.mark.parametrize("composite", [Chain, Merge])
+def test_add_and_remove_work_on_composed_indexed_routers(composite):
+    routers = [IndexedRouter(FakeEncoder(), ROUTES) for _ in range(2)]
+    combined = composite(routers)
+
+    combined.add(Route(name="support", utterances=["call a human"]))
+    assert combined("can i call a human").name == "support"
+
+    combined.remove("billing")
+    for r in (combined, *routers):
+        assert [x.name for x in r.routes] == ["technical", "support"]
+    assert combined("i want a refund").name != "billing"

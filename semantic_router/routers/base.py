@@ -311,6 +311,10 @@ class BaseRouter(ABC):
     def remove(self, name: str) -> None:
         run(self.aremove(name))
 
+    def _route_names(self) -> set[str]:
+        """every route this router can score."""
+        return {r.name for r in self.routes}
+
     async def _refit(self) -> None:
         """the route set changed, so the calibrator no longer describes it: refit it or drop it.
 
@@ -328,7 +332,7 @@ class BaseRouter(ABC):
             self.calibrator = None
             return
         X, labels, method = self._fit_data
-        names = {r.name for r in self.routes}
+        names = self._route_names()
         # a label for a route that is gone now means no route should match
         y = [t if t in names else None for t in labels]
         try:
