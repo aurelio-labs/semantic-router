@@ -489,6 +489,7 @@ async def test_upsert_preserves_legacy_route_identity(make_index, backend, old_n
             ],
             namespace=index.namespace,
         )
+        index = make_index(PineconeIndex, name=index.index_name)
     else:
         index._init_index(force_create=True)
         ns = uuid.uuid5(uuid.NAMESPACE_DNS, "a-b")
@@ -513,3 +514,23 @@ async def test_upsert_preserves_legacy_route_identity(make_index, backend, old_n
     assert as_dicts(index.get_routes()) == as_dicts([old])
     index.delete(old_name)
     assert len(index) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_async", [False, True])
+async def test_new_pinecone_index_skips_legacy_fetch(make_index, use_async):
+    from unittest.mock import patch
+
+    from semantic_router.index.pinecone import _legacy_ids
+
+    index = make_index(PineconeIndex)
+    kwargs = records(index, ROUTES)
+    with patch(
+        "semantic_router.index.pinecone._legacy_ids", wraps=_legacy_ids
+    ) as lookup:
+        if use_async:
+            await index.aadd(**kwargs)
+        else:
+            index.add(**kwargs)
+        lookup.assert_not_called()
+    assert as_dicts(index.get_routes()) == as_dicts(ROUTES)

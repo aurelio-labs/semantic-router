@@ -39,13 +39,6 @@ def _legacy_ids(batch: List[Dict]) -> list[str]:
     return ids
 
 
-def _legacy_pages(batch: List[Dict]):
-    # Bound fetch requests even when the caller selects a large upsert batch.
-    for i in range(0, len(batch), 100):
-        page = batch[i : i + 100]
-        yield page, _legacy_ids(page)
-
-
 def _reuse_legacy_ids(batch: List[Dict], ids: list[str], fetched: Any) -> None:
     """Keep an existing key only for its original (route, utterance) pair."""
     for record, key in zip(batch, ids):
@@ -459,6 +452,7 @@ class PineconeIndex(BaseIndex):
                         metric=self.metric,
                         spec=self.ServerlessSpec(cloud=self.cloud, region=self.region),
                     )
+                    self._created_here = True
                 except Exception as e:
                     # If index creation is forbidden (likely quota), surface a clear
                     # instruction to reuse an existing index instead of adding fallback logic.
@@ -614,6 +608,17 @@ class PineconeIndex(BaseIndex):
         else:
             self.host = ""
 
+    # Only the handle that successfully created the index can rule out old IDs.
+    _created_here: bool = False
+
+    def _legacy_pages(self, batch: List[Dict]):
+        if self._created_here:
+            return
+        # Bound fetch requests even for large upsert batches.
+        for i in range(0, len(batch), 100):
+            page = batch[i : i + 100]
+            yield page, _legacy_ids(page)
+
     def _batch_upsert(self, batch: List[Dict]):
         """Helper method for upserting a single batch of records.
 
@@ -672,7 +677,7 @@ class PineconeIndex(BaseIndex):
             raise ValueError("Index is None, could not upsert.")
         for i in range(0, len(vectors_to_upsert), batch_size):
             batch = vectors_to_upsert[i : i + batch_size]
-            for page, ids in _legacy_pages(batch):
+            for page, ids in self._legacy_pages(batch):
                 fetched = self.index.fetch(
                     ids=list(dict.fromkeys(ids)), namespace=self.namespace
                 )
@@ -1149,6 +1154,7 @@ class PineconeIndex(BaseIndex):
         self.client.delete_index(self.index_name)
         # a recreated index gets a new data-plane host
         self.index = None
+        self._created_here = False
         self.host = ""
         self._metric_read = False
 
@@ -1169,6 +1175,7 @@ class PineconeIndex(BaseIndex):
                 if response.status != 202:
                     raise Exception(f"Failed to delete index: {response.status}", res)
         self.index = None
+        self._created_here = False
         self.host = ""
         self._metric_read = False
         return res
@@ -1309,7 +1316,7 @@ class PineconeIndex(BaseIndex):
                     "Could not resolve Pinecone index host for async upsert"
                 )
             async with apc.IndexAsyncio(host=index_host) as aindex:
-                for page, ids in _legacy_pages(vectors):
+                for page, ids in self._legacy_pages(vectors):
                     fetched = await aindex.fetch(
                         ids=list(dict.fromkeys(ids)), namespace=namespace
                     )
@@ -1356,6 +1363,7 @@ class PineconeIndex(BaseIndex):
                     raise Exception(
                         f"Failed to create index: {response.status} : {error_message}"
                     )
+                self._created_here = response.status != 409
                 return await response.json(content_type=None)
 
     async def _async_delete(self, ids: list[str], namespace: str = ""):
