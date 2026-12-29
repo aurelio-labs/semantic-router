@@ -67,6 +67,13 @@ class DecisionRouter(BaseRouter):
             raise RuntimeError(f"decision model answer has no probabilities: {answer}")
         return {r.name: float(probs.get(r.name, 0.0)) for r in self.routes}
 
+    async def aadd(self, routes: Route | Sequence[Route]) -> None:
+        new = [routes] if isinstance(routes, Route) else list(routes)
+        # by name, so a route added again replaces the old one and keeps its place
+        self.routes[:] = {r.name: r for r in [*self.routes, *new]}.values()
+        await self._on_add(new)
+        await self._refit()
+
     async def _scores(self, query: str) -> dict[str, float]:
         return (await self._scores_many([query]))[0]
 
