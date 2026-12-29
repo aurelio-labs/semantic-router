@@ -7,9 +7,10 @@ import numpy as np
 import pytest
 
 from semantic_router.encoders import DenseEncoder
-from semantic_router.index import LocalIndex
+from semantic_router.index import BaseIndex, LocalIndex
+from semantic_router.index.base import to_routes
 from semantic_router.route import Route
-from semantic_router.routers import BaseRouter, Chain, IndexedRouter, Merge
+from semantic_router.routers import BaseRouter, Chain, IndexedRouter, Merge, indexed
 
 # each keyword owns an axis, so "refund" is near "charged" and far from "crash"
 AXES = {
@@ -69,6 +70,44 @@ def test_limit_none_returns_every_route_ranked(router):
     assert [p.name for p in picks] == ["billing", "technical"]
     assert picks[0].confidence > picks[1].confidence
     assert not picks[0].calibrated
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hybrid", [False, True], ids=["local", "hybrid"])
+async def test_top_k_none_returns_every_stored_utterance(hybrid):
+    kwargs = {}
+    if hybrid:
+        from semantic_router.encoders import BM25Encoder
+
+        kwargs["sparse_encoder"] = BM25Encoder()
+    router = IndexedRouter(FakeEncoder(), ROUTES, top_k=None, **kwargs)
+    expected = {str(u) for route in ROUTES for u in route.utterances}
+
+    sync_picks = router("refund", limit=None, return_utterances=True)
+    async_picks = await router.acall("refund", limit=None, return_utterances=True)
+
+    for picks in (sync_picks, async_picks):
+        matches = [match for pick in picks for match in (pick.matched_utterances or [])]
+        assert len(matches) == len(router.index)
+        assert {match.text for match in matches} == expected
+
+
+@pytest.mark.parametrize("top_k", [0, -1])
+def test_router_rejects_top_k_below_one(top_k):
+    with pytest.raises(ValueError, match="top_k must be at least 1; use top_k=None"):
+        IndexedRouter(FakeEncoder(), ROUTES, top_k=top_k)
+
+
+def test_router_rejects_top_k_none_for_a_remote_index():
+    pytest.importorskip("qdrant_client")
+    from semantic_router.index import QdrantIndex
+
+    index = QdrantIndex(index_name=f"v1-{uuid4().hex[:8]}", dimensions=3)
+    with pytest.raises(
+        ValueError,
+        match="top_k=None is only supported by LocalIndex and HybridLocalIndex",
+    ):
+        IndexedRouter(FakeEncoder(), ROUTES, index=index, top_k=None)
 
 
 def test_add_and_remove_routes(router):
@@ -599,3 +638,145 @@ class OldCall(Keywords):
 def test_a_router_with_an_old_acall_still_works_when_called():
     assert OldCall(ROUTES)("refund").name == "billing"
     assert OldCall(ROUTES)("refund", limit=None)[0].name == "billing"
+
+
+class RecordingEncoder(FakeEncoder):
+    """keeps what it was asked to encode; anything that isn't text gets its own vector."""
+
+    seen: list = []
+
+    def __call__(self, docs):
+        self.seen.extend(docs)
+        text = iter(super().__call__([d for d in docs if isinstance(d, str)]))
+        return [next(text) if isinstance(d, str) else [9, 9, 9] for d in docs]
+
+
+OLD_BILLING = Route(
+    name="billing", utterances=["refund please"], confidence_threshold=0.1
+)
+NEW_BILLING = Route(
+    name="billing",
+    utterances=["charged twice"],
+    description="Money already paid.",
+    confidence_threshold=0.9,
+    metadata={"team": "b"},
+)
+
+
+def _add(router, route):
+    router.add(route)
+    return router
+
+
+def _aadd(router, route):
+    asyncio.run(router.aadd(route))
+    return router
+
+
+def _reopen(router, route):
+    return IndexedRouter(router.encoder, [route], index=router.index)
+
+
+@pytest.mark.parametrize("write", [_add, _aadd, _reopen])
+def test_adding_to_a_stored_route_updates_its_settings(write):
+    router = IndexedRouter(RecordingEncoder(), [OLD_BILLING])
+    router.encoder.seen.clear()
+
+    router = write(router, NEW_BILLING)
+
+    assert router.encoder.seen == ["charged twice"]
+    (billing,) = router.routes
+    assert sorted(billing.utterances) == ["charged twice", "refund please"]
+    assert billing.model_dump(exclude={"utterances"}) == NEW_BILLING.model_dump(
+        exclude={"utterances"}
+    )
+    first, second = router.index.get_utterances()
+    assert first.metadata == second.metadata
+
+
+@pytest.mark.parametrize("write", [_add, _aadd])
+@pytest.mark.parametrize("utterances", [["refund please"], []])
+def test_changing_only_a_routes_settings_encodes_nothing(write, utterances):
+    router = IndexedRouter(RecordingEncoder(), [OLD_BILLING])
+    router.encoder.seen.clear()
+
+    write(router, NEW_BILLING.model_copy(update={"utterances": utterances}))
+
+    assert router.encoder.seen == []
+    (billing,) = router.routes
+    assert billing.utterances == ["refund please"]
+    assert billing.confidence_threshold == 0.9
+
+
+@pytest.mark.parametrize("write", [_add, _aadd, _reopen])
+def test_changing_a_routes_settings_keeps_its_image_vectors(write):
+    router = IndexedRouter(
+        RecordingEncoder(), [Route(name="billing", utterances=[object()])]
+    )
+
+    router = write(router, NEW_BILLING)
+
+    assert router.index.index[0].tolist() == [9, 9, 9]
+    assert router.routes[0].confidence_threshold == 0.9
+
+
+def test_a_failed_encode_leaves_the_stored_settings(monkeypatch):
+    router = IndexedRouter(RecordingEncoder(), [OLD_BILLING])
+
+    def fail(self, docs):
+        raise RuntimeError("encoder down")
+
+    monkeypatch.setattr(RecordingEncoder, "__call__", fail)
+    with pytest.raises(RuntimeError, match="encoder down"):
+        router.add(NEW_BILLING)
+
+    (billing,) = router.index.get_routes()
+    assert billing == OLD_BILLING
+
+
+class NoUpdateIndex(LocalIndex):
+    """a custom index written before update_metadata existed."""
+
+    def update_metadata(self, route_name, metadata):
+        BaseIndex.update_metadata(self, route_name, metadata)
+
+
+@pytest.mark.parametrize("write", [_add, _aadd, _reopen])
+def test_an_index_that_cannot_update_keeps_the_old_settings_and_warns(
+    write, monkeypatch
+):
+    router = IndexedRouter(RecordingEncoder(), [OLD_BILLING], index=NoUpdateIndex())
+    warnings: list[str] = []
+    monkeypatch.setattr(indexed.logger, "warning", warnings.append)
+
+    router = write(router, NEW_BILLING)
+
+    (billing,) = router.routes
+    assert billing.confidence_threshold == 0.1
+    assert len(billing.utterances) == 2
+    (warning,) = warnings
+    assert "NoUpdateIndex" in warning and "'billing' keeps its old" in warning
+
+
+class RoutesOnlyIndex(LocalIndex):
+    """a custom index that lists its routes but not its rows."""
+
+    def get_utterances(self):
+        raise NotImplementedError
+
+    async def aget_utterances(self):
+        raise NotImplementedError
+
+    def get_routes(self):
+        return to_routes(LocalIndex.get_utterances(self))
+
+    async def aget_routes(self):
+        return self.get_routes()
+
+
+@pytest.mark.parametrize("write", [_add, _aadd, _reopen])
+def test_a_dense_router_works_on_an_index_that_cannot_list_its_rows(write):
+    router = IndexedRouter(RecordingEncoder(), [OLD_BILLING], index=RoutesOnlyIndex())
+    router = write(router, Route(name="crash", utterances=["it crashed"]))
+    assert {r.name for r in router.routes} == {"billing", "crash"}
+    assert router("refund").name == "billing"

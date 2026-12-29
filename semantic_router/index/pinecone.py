@@ -18,6 +18,7 @@ from semantic_router.index.base import (
     check_records,
     distance_to_score,
 )
+from semantic_router.linear import _validate_top_k
 from semantic_router.schema import SparseEmbedding
 from semantic_router.utils.logger import logger
 
@@ -25,6 +26,11 @@ from semantic_router.utils.logger import logger
 def clean_route_name(route_name: str) -> str:
     # standardize route names
     return route_name.strip().replace(" ", "-")
+
+
+def _filter_route_ids(ids: list[str], clean_route: str) -> list[str]:
+    # Route names may contain "#". Only the last "#" separates the utterance hash.
+    return [vid for vid in ids if vid.rpartition("#")[0] == clean_route]
 
 
 class DeleteRequest(BaseModel):
@@ -692,7 +698,7 @@ class PineconeIndex(BaseIndex):
         """
         clean_route = clean_route_name(route_name)
         ids, _ = self._get_all(prefix=f"{clean_route}#")
-        return ids
+        return _filter_route_ids(ids, clean_route)
 
     async def _async_get_route_ids(self, route_name: str):
         """Get the IDs of the routes in the index.
@@ -704,7 +710,7 @@ class PineconeIndex(BaseIndex):
         """
         clean_route = clean_route_name(route_name)
         ids, _ = await self._async_get_all(prefix=f"{clean_route}#")
-        return ids
+        return _filter_route_ids(ids, clean_route)
 
     def _get_all(self, prefix: Optional[str] = None, include_metadata: bool = False):
         """Retrieves all vector IDs from the Pinecone index using pagination.
@@ -745,6 +751,80 @@ class PineconeIndex(BaseIndex):
             else:
                 raise
         return all_vector_ids, metadata
+
+    @staticmethod
+    def _with_metadata(
+        fetched: Any, route_name: str, metadata: Dict[str, Any]
+    ) -> List[Dict]:
+        """The fetched records of one route, ready to upsert with new metadata."""
+        records = []
+        for id, vec in fetched.vectors.items():
+            old = getattr(vec, "metadata", None) or {}
+            if old.get(SR_ROUTE) != route_name:
+                continue  # "a b" and "a-b" share an id prefix
+            record: Dict[str, Any] = {
+                "id": id,
+                "values": list(vec.values or []),
+                "metadata": {
+                    **{k: v for k, v in metadata.items() if v is not None},
+                    SR_ROUTE: old[SR_ROUTE],
+                    SR_UTTERANCE: old.get(SR_UTTERANCE, ""),
+                },
+            }
+            sparse = getattr(vec, "sparse_values", None)
+            if sparse is not None and sparse.indices:
+                record["sparse_values"] = {
+                    "indices": list(sparse.indices),
+                    "values": list(sparse.values),
+                }
+            records.append(record)
+        return records
+
+    def update_metadata(self, route_name: str, metadata: Dict[str, Any]) -> None:
+        """Replaces the metadata on every record of a route. Pinecone's own update can
+        set metadata keys but not remove them, so the stored vectors are read and
+        written back with the new metadata.
+
+        :param route_name: Name of the route to update.
+        :type route_name: str
+        :param metadata: The new metadata.
+        :type metadata: Dict[str, Any]
+        """
+        ids = self._get_route_ids(route_name)
+        for i in range(0, len(ids), 100):
+            fetched = self.index.fetch(  # type: ignore[union-attr]
+                ids=ids[i : i + 100], namespace=self.namespace
+            )
+            if records := self._with_metadata(fetched, route_name, metadata):
+                self._batch_upsert(records)
+
+    async def aupdate_metadata(self, route_name: str, metadata: Dict[str, Any]) -> None:
+        """Async :meth:`update_metadata`.
+
+        :param route_name: Name of the route to update.
+        :type route_name: str
+        :param metadata: The new metadata.
+        :type metadata: Dict[str, Any]
+        """
+        ids = await self._async_get_route_ids(route_name)
+        if not ids:
+            return
+        from pinecone import PineconeAsyncio
+
+        namespace = self.namespace or ""
+        async with PineconeAsyncio(api_key=self.api_key) as apc:
+            index_host = await self._resolve_async_index_host(apc)
+            if not index_host:
+                raise ValueError(
+                    "Could not resolve Pinecone index host for async update"
+                )
+            async with apc.IndexAsyncio(host=index_host) as aindex:
+                for i in range(0, len(ids), 100):
+                    fetched = await aindex.fetch(
+                        ids=ids[i : i + 100], namespace=namespace
+                    )
+                    if records := self._with_metadata(fetched, route_name, metadata):
+                        await aindex.upsert(vectors=records, namespace=namespace)
 
     def delete(self, route_name: str) -> list[str]:
         """Delete specified route from index if it exists. Returns the IDs of the vectors
@@ -894,6 +974,7 @@ class PineconeIndex(BaseIndex):
         :rtype: Tuple[np.ndarray, List[str]] | Tuple[np.ndarray, List[str], List[str]]
         :raises ValueError: If the index is not populated.
         """
+        _validate_top_k(top_k)
         if self.index is None:
             raise ValueError("Index is not populated.")
         query_vector_list = vector.tolist()
@@ -979,6 +1060,7 @@ class PineconeIndex(BaseIndex):
         :rtype: Tuple[np.ndarray, List[str]] | Tuple[np.ndarray, List[str], List[str]]
         :raises ValueError: If the index is not populated.
         """
+        _validate_top_k(top_k)
         if not (await self.ais_ready()):
             raise ValueError("Async index is not initialized.")
         if not self._metric_read:

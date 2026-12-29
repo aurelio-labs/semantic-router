@@ -221,7 +221,9 @@ class OpenAIEncoder(DenseEncoder):
                 "\nTruncating document..."
             )
             text = self._token_encoder.decode(tokens[: self.token_limit - 1])
-            logger.info(f"Trunc length: {len(self._token_encoder.encode(text))}")
+            logger.info(
+                f"Trunc length: {len(self._token_encoder.encode_ordinary(text))}"
+            )
             return text
         return text
 

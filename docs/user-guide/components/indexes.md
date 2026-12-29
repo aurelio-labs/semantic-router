@@ -198,6 +198,7 @@ You rarely call an index directly; the router does it for you. Every index imple
 - `add()` and `aadd()`: write records.
 - `query()` and `aquery()`: find the stored vectors closest to a query.
 - `delete()` and `adelete()`: remove a route's records.
+- `update_metadata()` and `aupdate_metadata()`: change a stored route's settings (threshold, description and metadata) without encoding anything again. They're optional on a custom index: without them, adding a stored route again keeps its old settings and logs a warning.
 - `get_routes()` and `aget_routes()`: rebuild the routes from the stored records.
 - `delete_index()`: drop everything.
 

@@ -53,12 +53,14 @@ The constructor embeds the utterances and writes them to the index before it ret
 | `index` | in memory | Where the vectors live: `LocalIndex`, `PineconeIndex`, `QdrantIndex`, `PostgresIndex`, ... See [indexes](indexes). |
 | `sparse_encoder` | `None` | Set it to make the router hybrid (below). |
 | `alpha` | `0.7` | Hybrid only: the weight on the dense score; the sparse score gets `1 - alpha`. |
-| `top_k` | `5` | How many stored utterances to fetch per query. |
+| `top_k` | `5` | How many stored utterances to fetch per query. Local indexes also accept `None` for every result; remote indexes require a positive integer. |
 | `aggregation` | `"mean"` | How a route's hits combine into its score: `"mean"`, `"max"` or `"sum"`. |
 | `confidence_threshold` | `None` | The router's default bar. See [thresholds](#thresholds). |
 | `calibrator` | `None` | A fitted `Calibrator`. Usually you call `fit()` instead. |
 
 A route's score is the aggregate of its utterances among the `top_k` hits, and a route with no hits scores 0. If you ask for several routes with `limit`, raise `top_k` so that more routes get a chance to appear.
+
+On `LocalIndex` and `HybridLocalIndex`, `top_k=None` fetches every result, which is useful when reranking. A route filter still applies where the index supports one. Remote indexes require a positive integer and reject `None`. Values below 1, including `0`, raise a `ValueError` on every index; older versions accidentally returned every result for `0`, so use `None` instead. The local `None` setting is preserved when saving and loading YAML or JSON config.
 
 ### Hybrid search
 

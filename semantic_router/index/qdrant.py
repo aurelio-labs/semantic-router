@@ -12,6 +12,7 @@ from semantic_router.index.base import (
     check_records,
     distance_to_score,
 )
+from semantic_router.linear import _validate_top_k
 from semantic_router.schema import Metric, SparseEmbedding
 from semantic_router.utils.logger import logger
 
@@ -421,6 +422,44 @@ class QdrantIndex(BaseIndex):
 
         return self._records(results, include_metadata)
 
+    def update_metadata(self, route_name: str, metadata: Dict[str, Any]) -> None:
+        """Replaces the metadata on every point of a route.
+
+        :param route_name: Name of the route to update.
+        :type route_name: str
+        :param metadata: The new metadata.
+        :type metadata: Dict[str, Any]
+        """
+        if not self.client.collection_exists(self.index_name):
+            return
+        # only the "metadata" key of the payload is written, and it's replaced whole
+        self.client.set_payload(
+            self.index_name,
+            payload={"metadata": metadata},
+            points=self._route_selector(route_name),
+            wait=True,
+        )
+
+    async def aupdate_metadata(self, route_name: str, metadata: Dict[str, Any]) -> None:
+        """Async :meth:`update_metadata`.
+
+        :param route_name: Name of the route to update.
+        :type route_name: str
+        :param metadata: The new metadata.
+        :type metadata: Dict[str, Any]
+        """
+        if self.aclient is None:
+            # In-memory Qdrant has no async client; fall back to the sync update
+            return self.update_metadata(route_name, metadata)
+        if not await self.aclient.collection_exists(self.index_name):
+            return
+        await self.aclient.set_payload(
+            self.index_name,
+            payload={"metadata": metadata},
+            points=self._route_selector(route_name),
+            wait=True,
+        )
+
     def delete(self, route_name: str):
         """Delete records from the index.
 
@@ -508,6 +547,7 @@ class QdrantIndex(BaseIndex):
             when ``return_utterances=True``.
         :rtype: Tuple[np.ndarray, List[str]] | Tuple[np.ndarray, List[str], List[str]]
         """
+        _validate_top_k(top_k)
         from qdrant_client import QdrantClient, models
 
         self.client: QdrantClient
@@ -599,6 +639,7 @@ class QdrantIndex(BaseIndex):
             when ``return_utterances=True``.
         :rtype: Tuple[np.ndarray, List[str]] | Tuple[np.ndarray, List[str], List[str]]
         """
+        _validate_top_k(top_k)
         from qdrant_client import AsyncQdrantClient, models
 
         self.aclient: Optional[AsyncQdrantClient]

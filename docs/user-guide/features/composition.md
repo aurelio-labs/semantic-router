@@ -93,7 +93,7 @@ A Chain can't do what a Merge does: it never combines answers. And a Merge never
 
 A Merge doesn't use its routers' own `confidence_threshold`: those are meant for one router's confidence, not the mean of several. In both, a `threshold` you pass with a call wins over all of these.
 
-A Chain or Merge reports `calibrated=True` only when every router in it is calibrated. You can also `fit()` the whole composition on labelled queries, like any router.
+A Chain or Merge reports `calibrated=True` only when every router in it is calibrated. You can also `fit()` the whole composition on labelled queries, like any router. A fitted Chain that uses its own `confidence_threshold` stops at a router only if the confidence clears it both before and after the Chain's calibration. Otherwise it moves on to the next router. Calibrate every router before you fit the Chain: `fit()` learns mostly from the routers that answer first, so a later one that is sure but often wrong would be trusted too much.
 
 Both are routers, so they nest. Here, queries the fast router is unsure about get a blended answer from a hybrid router and the decision model:
 
