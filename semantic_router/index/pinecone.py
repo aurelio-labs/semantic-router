@@ -24,8 +24,9 @@ from semantic_router.utils.logger import logger
 
 
 def clean_route_name(route_name: str) -> str:
-    # standardize route names
-    return route_name.strip().replace(" ", "-")
+    # Encode "%" and " " so distinct route names keep distinct record ids:
+    # "a b" -> "a%20b", while "a-b" stays "a-b" and "a%20b" -> "a%2520b".
+    return route_name.strip().replace("%", "%25").replace(" ", "%20")
 
 
 def _filter_route_ids(ids: list[str], clean_route: str) -> list[str]:
