@@ -180,7 +180,7 @@ router.remove(name="greetings")
 [r.name for r in router.routes]
 ```
 
-`add()` takes one route or a list. On an `IndexedRouter`, `add()` embeds and writes the new utterances, and `remove()` deletes the route's records from the index. To change a route, remove it and add the new version.
+`add()` takes one route or a list. On an `IndexedRouter`, `add()` embeds and writes the new utterances, and `remove()` deletes the route's records from the index. To change a route, remove it and add the new version. On a `DecisionRouter`, adding a route whose name already exists replaces it.
 
 If you've calibrated the router, `add()` and `remove()` refit it on the labelled queries you last gave `fit()`. A new route with no labelled queries gets a warning: call `fit()` again with some.
 
