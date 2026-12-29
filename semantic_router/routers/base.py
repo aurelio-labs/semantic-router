@@ -296,8 +296,7 @@ class BaseRouter(ABC):
 
     async def aadd(self, routes: Route | Sequence[Route]) -> None:
         new = [routes] if isinstance(routes, Route) else list(routes)
-        # by name, so a route added again replaces the old one and keeps its place
-        self.routes[:] = {r.name: r for r in [*self.routes, *new]}.values()
+        self.routes.extend(new)
         await self._on_add(new)
         await self._refit()
 
