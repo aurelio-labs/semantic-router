@@ -101,14 +101,17 @@ class PostgresIndexRecord(BaseModel):
                 "You can install it with: `pip install 'semantic-router[postgres]'`"
             )
         super().__init__(**data)
-        clean_route = self.route.strip().replace(" ", "-")
-        if len(clean_route) > 255:
-            raise ValueError(
-                f"The cleaned route name '{clean_route}' exceeds the 255 character limit."
-            )
-        route_namespace_uuid = uuid.uuid5(uuid.NAMESPACE_DNS, clean_route)
-        hashed_uuid = uuid.uuid5(route_namespace_uuid, self.utterance)
-        self.id = clean_route + "#" + str(hashed_uuid)
+        if len(self.route) > 255:
+            raise ValueError("The route name exceeds the 255 character limit.")
+        # A bare UUID cannot overlap the former prefix#uuid format.
+        namespace = uuid.uuid5(uuid.NAMESPACE_DNS, self.route)
+        self.id = str(uuid.uuid5(namespace, self.utterance))
+
+    @property
+    def legacy_id(self) -> str:
+        prefix = clean_route_name(self.route)
+        namespace = uuid.uuid5(uuid.NAMESPACE_DNS, prefix)
+        return f"{prefix}#{uuid.uuid5(namespace, self.utterance)}"
 
     def to_dict(self) -> Dict:
         """Converts the record to a dictionary.
@@ -620,7 +623,7 @@ class PostgresIndex(BaseIndex):
     ) -> List[Tuple]:
         """Builds the rows for an upsert, one per (route, utterance) pair.
 
-        :return: The (id, route, utterance, vector, metadata) rows.
+        :return: The legacy lookup parameters and insert values for each row.
         :rtype: List[Tuple]
         """
         if sparse_embeddings is not None:
@@ -643,6 +646,9 @@ class PostgresIndex(BaseIndex):
             )
             rows.append(
                 (
+                    record.legacy_id,
+                    record.route,
+                    record.utterance,
                     record.id,
                     record.route,
                     record.utterance,
@@ -656,7 +662,10 @@ class PostgresIndex(BaseIndex):
         """An insert that replaces the record when its (route, utterance) id exists."""
         return (
             f"INSERT INTO {self._get_table_name()} (id, route, utterance, vector, metadata) "
-            "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (id) DO UPDATE SET "
+            # Reuse an old primary key only if it belongs to this exact pair.
+            "VALUES (COALESCE("
+            f"(SELECT id FROM {self._get_table_name()} WHERE id = %s AND route = %s AND utterance = %s), "
+            "%s), %s, %s, %s, %s) ON CONFLICT (id) DO UPDATE SET "
             "route = EXCLUDED.route, utterance = EXCLUDED.utterance, "
             "vector = EXCLUDED.vector, metadata = EXCLUDED.metadata"
         )
