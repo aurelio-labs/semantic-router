@@ -441,3 +441,14 @@ def test_postgres_adds_the_metadata_column_to_an_older_table(make_index):
     index.add(**records(index, ROUTES))
 
     assert as_dicts(index.get_routes()) == as_dicts(ROUTES)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_async", [False, True])
+async def test_qdrant_delete_before_first_add_is_a_noop(make_index, use_async):
+    index = make_index(QdrantIndex)
+    if use_async:
+        assert await index.adelete("missing") == []
+    else:
+        assert index.delete("missing") is None
+    assert not index.is_ready()
