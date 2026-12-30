@@ -1,3 +1,5 @@
+import hashlib
+import json
 import os
 import uuid
 from enum import Enum
@@ -162,7 +164,7 @@ class PostgresIndex(BaseIndex):
         :type dimensions: int
         :param metric: The metric used for vector comparisons.
         :type metric: Metric
-        :param namespace: An optional namespace for the index.
+        :param namespace: Each non-empty namespace uses a separate table.
         :type namespace: Optional[str]
         :param init_async_index: Whether to initialize the index asynchronously.
         :type init_async_index: bool
@@ -359,7 +361,13 @@ class PostgresIndex(BaseIndex):
         :return: The table name.
         :rtype: str
         """
-        return f"{self.index_prefix}{self.index_name}"
+        if not self.namespace:
+            return f"{self.index_prefix}{self.index_name}"
+
+        # Leave room for _vector_idx within Postgres's 63-byte identifier limit,
+        # even for long or non-ASCII namespaces.
+        key = json.dumps([self.index_prefix, self.index_name, self.namespace])
+        return "sr_ns_" + hashlib.sha256(key.encode()).hexdigest()[:40]
 
     def _get_metric_operator(self) -> str:
         """Returns the PostgreSQL operator for the specified metric.

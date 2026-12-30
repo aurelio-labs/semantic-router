@@ -441,3 +441,40 @@ def test_postgres_adds_the_metadata_column_to_an_older_table(make_index):
     index.add(**records(index, ROUTES))
 
     assert as_dicts(index.get_routes()) == as_dicts(ROUTES)
+
+
+@pytest.mark.asyncio
+async def test_postgres_namespaces_isolate_records_and_table_lifecycle(make_index):
+    default = make_index(PostgresIndex)
+
+    def scoped(namespace):
+        return PostgresIndex(
+            index_name=default.index_name,
+            index_prefix=default.index_prefix,
+            namespace=namespace,
+        )
+
+    # Long, nearly identical names must stay distinct after Postgres truncates identifiers.
+    alpha = scoped("tenant-" * 10 + "a")
+    beta = scoped("tenant-" * 10 + "b")
+    vector = np.array([1.0, 0.0, 0.0])
+    default.add([vector.tolist()], ["legacy"], ["original"])
+    assert scoped(None).get_routes()[0].name == "legacy"
+    assert scoped("").get_routes()[0].name == "legacy"
+    alpha.add([vector.tolist()], ["shared"], ["hello"], [{"owner": "a"}])
+    assert await beta.alen() == 0
+    await beta.aadd([[0.0, 1.0, 0.0]], ["shared"], ["hello"], [{"owner": "b"}])
+    await beta.aupdate_metadata("shared", {"owner": "updated"})
+    assert (await beta.aget_utterances())[0].metadata == {"owner": "updated"}
+    assert scoped(alpha.namespace).get_utterances()[0].metadata == {"owner": "a"}
+    scores, routes = alpha.query(vector)
+    assert routes == ["shared"]
+    assert scores[0] == pytest.approx(1.0)
+    await beta.adelete("shared")
+    assert len(beta) == 0
+    assert len(alpha) == 1
+    beta.add([vector.tolist()], ["other"], ["world"])
+    beta.delete_all()
+    assert len(alpha) == 1
+    await beta.adelete_index()
+    assert len(alpha) == len(default) == 1
