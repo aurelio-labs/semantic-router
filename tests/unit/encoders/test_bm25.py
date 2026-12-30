@@ -346,3 +346,34 @@ class TestBM25ATIREFormula:
         ]
         assert scores == sorted(scores, reverse=True)
         assert scores[0] > scores[-1]
+
+    def test_encode_documents_zero_token_doc_with_full_length_norm_is_finite(self):
+        """With b=1.0, a zero-token document has denom=0 and must produce an empty
+        embedding rather than NaN across the vocabulary.
+        """
+        encoder = BM25Encoder(
+            tokenizer=WordTokenizer(VOCAB), b=1.0, use_default_params=False
+        )
+        encoder.fit([Route(name="corpus", utterances=CORPUS)])
+
+        empty_emb, real_emb = encoder.encode_documents(["", "alpha"])
+        assert np.all(np.isfinite(empty_emb.embedding))
+        assert all(v == 0.0 for v in empty_emb.to_dict().values())
+        assert np.all(np.isfinite(real_emb.embedding))
+        alpha_id = VOCAB.index("alpha") + 1
+        assert real_emb.to_dict()[alpha_id] == pytest.approx(
+            atire_tf_component(1, 1, encoder.k1, encoder.b)
+        )
+
+    def test_encode_documents_when_fitted_on_empty_utterances_is_finite(self):
+        """When fitted utterances contain no known tokens (_avg_doc_len == 0),
+        encode_documents must avoid 0/0 NaNs.
+        """
+        encoder = BM25Encoder(tokenizer=WordTokenizer(VOCAB), use_default_params=False)
+        encoder.fit([Route(name="empty", utterances=["unknown_token"])])
+        assert encoder._avg_doc_len == 0.0
+
+        empty_emb, real_emb = encoder.encode_documents(["", "alpha"])
+        assert np.all(np.isfinite(empty_emb.embedding))
+        assert all(v == 0.0 for v in empty_emb.to_dict().values())
+        assert real_emb.to_dict()[VOCAB.index("alpha") + 1] > 0.0
