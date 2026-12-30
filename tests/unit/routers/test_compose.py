@@ -392,3 +392,58 @@ def test_a_route_change_refits_a_composite_with_every_routers_labels(monkeypatch
     chain.add(Route(name="c", utterances=["c"]))
 
     assert refitted == [y]
+
+
+class Down(Exact):
+    """an Exact router whose route changes fail"""
+
+    async def _on_add(self, routes):
+        raise ConnectionError("down")
+
+    async def _on_remove(self, name):
+        raise ConnectionError("down")
+
+
+def fitted(composite):
+    combined = composite(
+        routers=[Exact(ROUTES), Exact(ROUTES)], confidence_threshold=0.5
+    )
+    combined.fit(["a", "b", "x", "y"], ["a", "b", None, None])
+    assert combined.calibrator is not None
+    return combined
+
+
+@pytest.mark.parametrize("composite", [Chain, Merge])
+@pytest.mark.parametrize(
+    "method, arg, changed",
+    [
+        ("add", Route(name="c", utterances=["c"]), ["a", "b", "c"]),
+        ("remove", "a", ["b"]),
+    ],
+)
+def test_a_failed_route_change_drops_the_composites_calibrator(
+    composite, method, arg, changed
+):
+    combined = fitted(composite)
+    combined.routers[1] = Down(ROUTES)
+
+    with pytest.raises(ConnectionError):
+        getattr(combined, method)(arg)
+
+    assert combined.calibrator is None
+    # the router before the one that failed keeps its change
+    assert [r.name for r in combined.routers[0].routes] == changed
+
+
+@pytest.mark.parametrize("composite", [Chain, Merge])
+def test_a_failed_refit_after_a_route_change_drops_the_calibrator(composite):
+    combined = fitted(composite)
+
+    async def down(query):
+        raise ConnectionError("down")
+
+    combined.routers[1]._scores = down
+    with pytest.raises(ConnectionError):
+        combined.add(Route(name="c", utterances=["c"]))
+
+    assert combined.calibrator is None

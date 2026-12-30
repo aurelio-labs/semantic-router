@@ -182,7 +182,7 @@ router.remove(name="greetings")
 
 `add()` takes one route or a list. On an `IndexedRouter`, `add()` embeds and writes the new utterances, and `remove()` deletes the route's records from the index. To change a route, remove it and add the new version.
 
-On a `Chain` or `Merge`, `add()` and `remove()` apply to every router inside it.
+On a `Chain` or `Merge`, `add()` and `remove()` apply to every router inside it. If one of them raises, changes already made to earlier routers stay, and the `Chain` or `Merge` drops its own calibrator: call `fit()` again.
 
 If you've calibrated the router, `add()` and `remove()` refit it on the labelled queries you last gave `fit()`. A new route with no labelled queries gets a warning: call `fit()` again with some.
 

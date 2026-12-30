@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import math
-from typing import Sequence
+from typing import Awaitable, Callable, Sequence
 
 from semantic_router.calibration import Method
 from semantic_router.route import Route
@@ -16,6 +16,7 @@ from semantic_router.routers.base import (
     QueryResult,
 )
 from semantic_router.schema import MatchedUtterance
+from semantic_router.utils.logger import logger
 
 
 class _Composite(BaseRouter):
@@ -26,14 +27,27 @@ class _Composite(BaseRouter):
 
     async def aadd(self, routes: Route | Sequence[Route]) -> None:
         new = [routes] if isinstance(routes, Route) else list(routes)
-        for r in self.routers:
-            await r.aadd(new)
-        await self._refit()
+        await self._change_each(lambda r: r.aadd(new))
 
     async def aremove(self, name: str) -> None:
-        for r in self.routers:
-            await r.aremove(name)
-        await self._refit()
+        await self._change_each(lambda r: r.aremove(name))
+
+    async def _change_each(
+        self, change: Callable[[BaseRouter], Awaitable[None]]
+    ) -> None:
+        try:
+            for r in self.routers:
+                await change(r)
+            await self._refit()
+        except BaseException:
+            # routes may have changed by now, so the calibrator no longer describes them
+            if self.calibrator is not None:
+                logger.warning(
+                    "a route change failed part way, so the calibrator was dropped; "
+                    "call fit() again"
+                )
+                self.calibrator = None
+            raise
 
     def _route_names(self) -> set[str]:
         return {name for r in self.routers for name in r._route_names()}
