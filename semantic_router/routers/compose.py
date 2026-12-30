@@ -15,7 +15,7 @@ from semantic_router.routers.base import (
     JudgedScores,
     QueryResult,
 )
-from semantic_router.schema import MatchedUtterance
+from semantic_router.schema import MatchedUtterance, RouteChoice
 
 
 class Chain(BaseRouter):
@@ -54,6 +54,25 @@ class Chain(BaseRouter):
     def calibrated(self) -> bool:
         return all(r.calibrated for r in self.routers)
 
+    _call_threshold: float | None = None
+
+    async def acall(
+        self,
+        query: str,
+        limit: int | None = 1,
+        threshold: float | None = None,
+        return_utterances: bool = False,
+    ) -> RouteChoice | list[RouteChoice]:
+        # Keep the override local to this call, including concurrent calls through
+        # the same chain. Both scoring paths still use the same child routers.
+        chain = self
+        if threshold is not None:
+            chain = copy.copy(self)
+            chain._call_threshold = threshold
+        return await super(Chain, chain).acall(
+            query, limit, threshold, return_utterances
+        )
+
     async def _scores(self, query: str) -> dict[str, float]:
         return (await self._scores_many([query]))[0]
 
@@ -88,8 +107,13 @@ class Chain(BaseRouter):
         out: dict[int, QueryResult] = {}
         pending = list(range(len(queries)))
         for r in self.routers:
+            asked = r
+            if self._call_threshold is not None and isinstance(r, Chain):
+                # a chain inside this one decides when to stop by the same bar
+                asked = copy.copy(r)
+                asked._call_threshold = self._call_threshold
             results = await _results(
-                r, [queries[i] for i in pending], return_utterances
+                asked, [queries[i] for i in pending], return_utterances
             )
             unsure = []
             for i, res in zip(pending, results):
@@ -101,10 +125,11 @@ class Chain(BaseRouter):
                 probs = r._probs(raw)
                 # the top route by raw score: a calibrator never reorders
                 top = max(raw, key=raw.__getitem__)
-                # the top route's own bar, else this router's, else the chain's
-                cleared = r._clears(raw, probs, top)
+                bar = self._call_threshold
+                cleared = r._clears(raw, probs, top) if bar is None else None
                 if cleared is None:
-                    bar = self.confidence_threshold
+                    if bar is None:
+                        bar = self.confidence_threshold
                     # after the chain's own calibration too, as the final check does, or
                     # the answer could be dropped with the next router never asked
                     cleared = bar is None or (
