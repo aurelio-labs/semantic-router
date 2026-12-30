@@ -380,3 +380,17 @@ async def test_concurrent_chain_calls_keep_their_own_thresholds():
         chain.acall("q", threshold=0.9), chain.acall("q", threshold=0.0)
     )
     assert (strict.name, relaxed.name) == ("b", "a")
+
+
+@pytest.mark.parametrize("utterances", [False, True])
+@pytest.mark.parametrize("threshold, expected", [(0.9, "b"), (0.7, "a")])
+def test_call_threshold_reaches_a_chain_inside_a_chain(utterances, threshold, expected):
+    inner = Chain(routers=[Barred({"a": 0.8}, bar=0.5), Canned({"b": 0.95})])
+    last = Canned({"c": 0.99})
+    chain = Chain(routers=[Chain(routers=[inner]), last])
+
+    choice = chain("q", threshold=threshold, return_utterances=utterances)
+
+    assert choice.name == expected
+    assert last.calls == 0
+    assert inner._call_threshold is None

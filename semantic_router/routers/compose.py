@@ -107,8 +107,13 @@ class Chain(BaseRouter):
         out: dict[int, QueryResult] = {}
         pending = list(range(len(queries)))
         for r in self.routers:
+            asked = r
+            if self._call_threshold is not None and isinstance(r, Chain):
+                # a chain inside this one decides when to stop by the same bar
+                asked = copy.copy(r)
+                asked._call_threshold = self._call_threshold
             results = await _results(
-                r, [queries[i] for i in pending], return_utterances
+                asked, [queries[i] for i in pending], return_utterances
             )
             unsure = []
             for i, res in zip(pending, results):
