@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import math
-from typing import Sequence
+from typing import Awaitable, Callable, Sequence
 
 from semantic_router.calibration import Method
 from semantic_router.route import Route
@@ -16,9 +16,44 @@ from semantic_router.routers.base import (
     QueryResult,
 )
 from semantic_router.schema import MatchedUtterance, RouteChoice
+from semantic_router.utils.logger import logger
 
 
-class Chain(BaseRouter):
+class _Composite(BaseRouter):
+    """a router made of routers. it holds no routes of its own, so `add` and `remove`
+    go to every router inside."""
+
+    routers: list[BaseRouter]
+
+    async def aadd(self, routes: Route | Sequence[Route]) -> None:
+        new = [routes] if isinstance(routes, Route) else list(routes)
+        await self._change_each(lambda r: r.aadd(new))
+
+    async def aremove(self, name: str) -> None:
+        await self._change_each(lambda r: r.aremove(name))
+
+    async def _change_each(
+        self, change: Callable[[BaseRouter], Awaitable[None]]
+    ) -> None:
+        try:
+            for r in self.routers:
+                try:
+                    await change(r)
+                except BaseException:
+                    # it may have changed its routes before raising, and it never refitted
+                    _drop_calibrator(r)
+                    raise
+            await self._refit()
+        except BaseException:
+            # routes may have changed by now, so the calibrator no longer describes them
+            _drop_calibrator(self)
+            raise
+
+    def _route_names(self) -> set[str]:
+        return {name for r in self.routers for name in r._route_names()}
+
+
+class Chain(_Composite):
     """try routers in order; the first whose best confidence clears its bar answers.
 
     The bars of the router that answered decide which routes are returned. The chain's own
@@ -157,7 +192,7 @@ class Chain(BaseRouter):
         return [out[i] for i in range(len(queries))]
 
 
-class Merge(BaseRouter):
+class Merge(_Composite):
     """ask every router at once and take a weighted mean of their confidences per route.
 
     A route's bar is its own threshold, the highest if several routers set one, else the
@@ -260,6 +295,16 @@ class Merge(BaseRouter):
                 )
             )
         return out
+
+
+def _drop_calibrator(router: BaseRouter) -> None:
+    """after a failed route change, stop scoring through a calibrator fitted before it."""
+    if router.calibrator is not None:
+        logger.warning(
+            f"a route change failed part way, so the {type(router).__name__}'s "
+            "calibrator was dropped; call fit() again"
+        )
+        router.calibrator = None
 
 
 def _route_bar(router: BaseRouter, name: str) -> float | None:

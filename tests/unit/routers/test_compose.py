@@ -394,3 +394,124 @@ def test_call_threshold_reaches_a_chain_inside_a_chain(utterances, threshold, ex
     assert choice.name == expected
     assert last.calls == 0
     assert inner._call_threshold is None
+
+
+class Exact(BaseRouter):
+    """scores 1.0 for a route that lists the query, else 0.0"""
+
+    async def _scores(self, query):
+        return {r.name: float(query in r.utterances) for r in self.routes}
+
+
+@pytest.mark.parametrize("composite", [Chain, Merge])
+def test_add_and_remove_reach_every_router(composite):
+    routers = [Exact(ROUTES), Exact(ROUTES)]
+    combined = composite(routers=routers, confidence_threshold=0.5)
+
+    combined.add(Route(name="c", utterances=["c"]))
+    assert [[r.name for r in x.routes] for x in routers] == [["a", "b", "c"]] * 2
+    assert combined("c").name == "c"
+
+    combined.remove("a")
+    assert [[r.name for r in x.routes] for x in routers] == [["b", "c"]] * 2
+    assert combined("a").name is None
+
+
+def test_add_and_remove_reach_routers_nested_deeper():
+    leaves = [Exact(ROUTES) for _ in range(3)]
+    chain = Chain(routers=[leaves[0], Merge(routers=leaves[1:])])
+
+    chain.add(Route(name="c", utterances=["c"]))
+    chain.remove("a")
+
+    assert [[r.name for r in x.routes] for x in leaves] == [["b", "c"]] * 3
+
+
+def test_a_route_change_refits_a_composite_with_every_routers_labels(monkeypatch):
+    # the routers hold different routes, so the first one's names aren't all of them
+    chain = Chain(
+        routers=[Exact([ROUTES[0]]), Exact([ROUTES[1]])], confidence_threshold=0.5
+    )
+    X, y = ["a", "b", "x", "y"], ["a", "b", None, None]
+    chain.fit(X, y)
+    afit, refitted = Chain.afit, []
+
+    async def spy(self, X, y, method):
+        refitted.append(y)
+        return await afit(self, X, y, method)
+
+    monkeypatch.setattr(Chain, "afit", spy)
+    chain.add(Route(name="c", utterances=["c"]))
+
+    assert refitted == [y]
+
+
+class Down(Exact):
+    """an Exact router whose route changes fail"""
+
+    async def _on_add(self, routes):
+        raise ConnectionError("down")
+
+    async def _on_remove(self, name):
+        raise ConnectionError("down")
+
+
+def fitted(composite):
+    combined = composite(
+        routers=[Exact(ROUTES), Exact(ROUTES)], confidence_threshold=0.5
+    )
+    combined.fit(["a", "b", "x", "y"], ["a", "b", None, None])
+    assert combined.calibrator is not None
+    return combined
+
+
+@pytest.mark.parametrize("composite", [Chain, Merge])
+@pytest.mark.parametrize(
+    "method, arg, changed",
+    [
+        ("add", Route(name="c", utterances=["c"]), ["a", "b", "c"]),
+        ("remove", "a", ["b"]),
+    ],
+)
+def test_a_failed_route_change_drops_the_composites_calibrator(
+    composite, method, arg, changed
+):
+    combined = fitted(composite)
+    combined.routers[1] = Down(ROUTES)
+
+    with pytest.raises(ConnectionError):
+        getattr(combined, method)(arg)
+
+    assert combined.calibrator is None
+    # the router before the one that failed keeps its change
+    assert [r.name for r in combined.routers[0].routes] == changed
+
+
+@pytest.mark.parametrize("composite", [Chain, Merge])
+@pytest.mark.parametrize(
+    "method, arg", [("add", Route(name="c", utterances=["c"])), ("remove", "a")]
+)
+def test_a_failed_route_change_drops_that_routers_calibrator(composite, method, arg):
+    combined = fitted(composite)
+    failing = Down(ROUTES)
+    failing.fit(["a", "b", "x", "y"], ["a", "b", None, None])
+    combined.routers[1] = failing
+
+    with pytest.raises(ConnectionError):
+        getattr(combined, method)(arg)
+
+    assert failing.calibrator is None
+
+
+@pytest.mark.parametrize("composite", [Chain, Merge])
+def test_a_failed_refit_after_a_route_change_drops_the_calibrator(composite):
+    combined = fitted(composite)
+
+    async def down(query):
+        raise ConnectionError("down")
+
+    combined.routers[1]._scores = down
+    with pytest.raises(ConnectionError):
+        combined.add(Route(name="c", utterances=["c"]))
+
+    assert combined.calibrator is None
