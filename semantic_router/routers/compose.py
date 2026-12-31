@@ -37,16 +37,16 @@ class _Composite(BaseRouter):
     ) -> None:
         try:
             for r in self.routers:
-                await change(r)
+                try:
+                    await change(r)
+                except BaseException:
+                    # it may have changed its routes before raising, and it never refitted
+                    _drop_calibrator(r)
+                    raise
             await self._refit()
         except BaseException:
             # routes may have changed by now, so the calibrator no longer describes them
-            if self.calibrator is not None:
-                logger.warning(
-                    "a route change failed part way, so the calibrator was dropped; "
-                    "call fit() again"
-                )
-                self.calibrator = None
+            _drop_calibrator(self)
             raise
 
     def _route_names(self) -> set[str]:
@@ -270,6 +270,16 @@ class Merge(_Composite):
                 )
             )
         return out
+
+
+def _drop_calibrator(router: BaseRouter) -> None:
+    """after a failed route change, stop scoring through a calibrator fitted before it."""
+    if router.calibrator is not None:
+        logger.warning(
+            f"a route change failed part way, so the {type(router).__name__}'s "
+            "calibrator was dropped; call fit() again"
+        )
+        router.calibrator = None
 
 
 def _route_bar(router: BaseRouter, name: str) -> float | None:

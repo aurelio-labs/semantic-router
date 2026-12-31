@@ -436,6 +436,22 @@ def test_a_failed_route_change_drops_the_composites_calibrator(
 
 
 @pytest.mark.parametrize("composite", [Chain, Merge])
+@pytest.mark.parametrize(
+    "method, arg", [("add", Route(name="c", utterances=["c"])), ("remove", "a")]
+)
+def test_a_failed_route_change_drops_that_routers_calibrator(composite, method, arg):
+    combined = fitted(composite)
+    failing = Down(ROUTES)
+    failing.fit(["a", "b", "x", "y"], ["a", "b", None, None])
+    combined.routers[1] = failing
+
+    with pytest.raises(ConnectionError):
+        getattr(combined, method)(arg)
+
+    assert failing.calibrator is None
+
+
+@pytest.mark.parametrize("composite", [Chain, Merge])
 def test_a_failed_refit_after_a_route_change_drops_the_calibrator(composite):
     combined = fitted(composite)
 
