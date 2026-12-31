@@ -1,6 +1,7 @@
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+import tiktoken
 from openai import OpenAIError
 from openai.types import CreateEmbeddingResponse, Embedding
 from openai.types.create_embedding_response import Usage
@@ -356,3 +357,58 @@ class TestEmbedBatching:
 
         assert [len(c.kwargs["input"]) for c in create.call_args_list] == [2048, 1]
         assert result == [[float(d)] for d in docs]
+
+
+@pytest.fixture
+def byte_encoder(mock_openai_client, mock_openai_async_client):
+    """An encoder with an offline tiktoken encoding: one token per byte, and
+    ``<|endoftext|>`` as a special token, so ``encode()`` raises on it just
+    like the real encodings do."""
+    encoding = tiktoken.Encoding(
+        name="byte_test",
+        pat_str=r"[\s\S]",
+        mergeable_ranks={bytes([i]): i for i in range(256)},
+        special_tokens={"<|endoftext|>": 256},
+    )
+    with patch("tiktoken.encoding_for_model", return_value=encoding):
+        yield OpenAIEncoder(openai_api_key="fake_key")
+
+
+class TestTruncate:
+    LIMIT = 8192
+
+    def test_short_text_with_special_token_is_unchanged(self, byte_encoder):
+        text = "hi <|endoftext|> there"
+        assert byte_encoder._truncate(text) == text
+
+    def test_long_text_with_special_token_is_truncated(self, byte_encoder):
+        text = "<|endoftext|>" + "a" * self.LIMIT
+        assert byte_encoder._truncate(text) == text[: self.LIMIT - 1]
+
+    def test_long_text_logs_are_unchanged(self, byte_encoder, mocker):
+        logger = mocker.patch("semantic_router.encoders.openai.logger")
+        text = "a" * (self.LIMIT + 10)
+
+        assert byte_encoder._truncate(text) == "a" * (self.LIMIT - 1)
+        logger.warning.assert_called_once_with(
+            f"Document exceeds token limit: {self.LIMIT + 10} > {self.LIMIT}"
+            "\nTruncating document..."
+        )
+        logger.info.assert_called_once_with(f"Trunc length: {self.LIMIT - 1}")
+
+    def test_call_embeds_long_text_with_special_token(self, byte_encoder):
+        text = "<|endoftext|>" + "a" * self.LIMIT
+        create = byte_encoder._client.embeddings.create
+        create.side_effect = lambda input, **kw: _embedding_response(["1"])
+
+        assert byte_encoder([text]) == [[1.0]]
+        assert create.call_args.kwargs["input"] == [text[: self.LIMIT - 1]]
+
+    @pytest.mark.asyncio
+    async def test_acall_embeds_long_text_with_special_token(self, byte_encoder):
+        text = "<|endoftext|>" + "a" * self.LIMIT
+        create = AsyncMock(side_effect=lambda input, **kw: _embedding_response(["1"]))
+        byte_encoder._async_client.embeddings.create = create
+
+        assert await byte_encoder.acall([text]) == [[1.0]]
+        assert create.call_args.kwargs["input"] == [text[: self.LIMIT - 1]]

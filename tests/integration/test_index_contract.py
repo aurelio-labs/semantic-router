@@ -534,3 +534,14 @@ async def test_new_pinecone_index_skips_legacy_fetch(make_index, use_async):
             index.add(**kwargs)
         lookup.assert_not_called()
     assert as_dicts(index.get_routes()) == as_dicts(ROUTES)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_async", [False, True])
+async def test_qdrant_delete_before_first_add_is_a_noop(make_index, use_async):
+    index = make_index(QdrantIndex)
+    if use_async:
+        assert await index.adelete("missing") == []
+    else:
+        assert index.delete("missing") is None
+    assert not index.is_ready()

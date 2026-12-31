@@ -342,3 +342,55 @@ def test_a_failed_fit_keeps_a_chains_calibrator():
     with pytest.raises(ValueError):
         chain.fit(X, y)
     assert chain.calibrator is before
+
+
+@pytest.mark.parametrize("utterances", [False, True])
+@pytest.mark.parametrize("bar, threshold, expected", [(0.5, 0.9, "b"), (0.9, 0.8, "a")])
+def test_call_threshold_decides_when_a_chain_stops(
+    utterances, bar, threshold, expected
+):
+    first = Barred({"a": 0.8}, bar=bar)
+    second = Canned({"b": 0.95})
+    chain = Chain(routers=[first, second], confidence_threshold=0.99)
+
+    choice = chain("q", threshold=threshold, return_utterances=utterances)
+
+    assert choice.name == expected
+    assert second.calls == (1 if expected == "b" else 0)
+    assert chain("q").name == ("a" if bar == 0.5 else None)
+
+
+@pytest.mark.asyncio
+async def test_call_threshold_checks_the_chains_calibrated_confidence():
+    chain = Chain(routers=[Canned({"a": 0.8}), Canned({"b": 0.96})])
+    chain.calibrator = lambda raw: raw * 0.75
+    choice = await chain.acall("q", threshold=0.7)
+    assert choice.name == "b" and choice.confidence == pytest.approx(0.72)
+
+
+@pytest.mark.asyncio
+async def test_concurrent_chain_calls_keep_their_own_thresholds():
+    class Slow(Canned):
+        async def _scores(self, query):
+            await asyncio.sleep(0)
+            return await super()._scores(query)
+
+    chain = Chain(routers=[Slow({"a": 0.8}), Canned({"b": 0.95})])
+    strict, relaxed = await asyncio.gather(
+        chain.acall("q", threshold=0.9), chain.acall("q", threshold=0.0)
+    )
+    assert (strict.name, relaxed.name) == ("b", "a")
+
+
+@pytest.mark.parametrize("utterances", [False, True])
+@pytest.mark.parametrize("threshold, expected", [(0.9, "b"), (0.7, "a")])
+def test_call_threshold_reaches_a_chain_inside_a_chain(utterances, threshold, expected):
+    inner = Chain(routers=[Barred({"a": 0.8}, bar=0.5), Canned({"b": 0.95})])
+    last = Canned({"c": 0.99})
+    chain = Chain(routers=[Chain(routers=[inner]), last])
+
+    choice = chain("q", threshold=threshold, return_utterances=utterances)
+
+    assert choice.name == expected
+    assert last.calls == 0
+    assert inner._call_threshold is None
