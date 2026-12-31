@@ -466,6 +466,8 @@ class QdrantIndex(BaseIndex):
         :param route_name: The name of the route to delete.
         :type route_name: str
         """
+        if not self.client.collection_exists(self.index_name):
+            return
         self.client.delete(
             self.index_name, points_selector=self._route_selector(route_name)
         )
@@ -767,6 +769,8 @@ class QdrantIndex(BaseIndex):
             self.delete(route_name)
             return []
 
+        if not await self.aclient.collection_exists(self.index_name):
+            return []
         await self.aclient.delete(
             self.index_name, points_selector=self._route_selector(route_name)
         )

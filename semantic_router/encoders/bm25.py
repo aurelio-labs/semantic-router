@@ -179,6 +179,8 @@ class BM25Encoder(SparseEncoder, FittableMixin, AsymmetricSparseMixin):
                 "Tokenizer not provided. Provide a tokenizer or set `use_default_params` to True"
             )
         vocab_size = self._tokenizer.vocab_size
+        if docs.shape[1] == 0:
+            return np.zeros((docs.shape[0], vocab_size), dtype=int)
         # `np.bincount` doesn't return a consistent shape, we need to ensure minlength
         bincount = partial(np.bincount, minlength=vocab_size)
         # Bincount returns element count
@@ -338,10 +340,17 @@ class BM25Encoder(SparseEncoder, FittableMixin, AsymmetricSparseMixin):
         queries_ids = self._tokenizer.tokenize(documents, pad=True)
         tf = self._tf(queries_ids)  # (batch_size, vocab_size)
         tf_sum = tf.sum(axis=1)  # (batch_size, 1)
-        tf_normed = ((self.k1 + 1.0) * tf) / (
-            self.k1
-            * ((1.0 - self.b) + self.b * (tf_sum[:, np.newaxis] / self._avg_doc_len))
-            + tf
+        length_ratio = (
+            tf_sum[:, np.newaxis] / self._avg_doc_len
+            if self._avg_doc_len > 0
+            else np.zeros((tf.shape[0], 1), dtype=float)
+        )
+        denom = self.k1 * ((1.0 - self.b) + self.b * length_ratio) + tf
+        tf_normed = np.divide(
+            (self.k1 + 1.0) * tf,
+            denom,
+            out=np.zeros_like(tf, dtype=float),
+            where=denom != 0,
         )  # (batch_size, vocab_size)
 
         return self._array_to_sparse_embeddings(tf_normed)
