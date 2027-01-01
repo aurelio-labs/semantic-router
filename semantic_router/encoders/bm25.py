@@ -139,16 +139,19 @@ class BM25Encoder(SparseEncoder, FittableMixin, AsymmetricSparseMixin):
         self._fit_validate(routes)
         utterances = [utterance for route in routes for utterance in route.utterances]
         utterance_ids = self._tokenizer.tokenize(utterances, pad=True)
-        corpus = self._tf(utterance_ids)
+        rows, token_ids, counts = self._token_counts(utterance_ids)
 
         self.corpus_size = len(utterances)
 
         # Calculate document lengths and average
-        doc_lengths = corpus.sum(axis=1)
+        doc_lengths = np.zeros(len(utterances), dtype=counts.dtype)
+        np.add.at(doc_lengths, rows, counts)
         self._avg_doc_len = doc_lengths.mean()
 
-        # Calculate document frequencies
-        documents_containing_word = np.atleast_2d((corpus > 0).sum(axis=0))
+        # Calculate document frequencies: each (row, token) pair appears once
+        documents_containing_word = np.atleast_2d(
+            np.bincount(token_ids, minlength=self._tokenizer.vocab_size)
+        )
 
         documents_containing_word[:, 0] *= 0
         self._documents_containing_word = documents_containing_word
@@ -191,6 +194,41 @@ class BM25Encoder(SparseEncoder, FittableMixin, AsymmetricSparseMixin):
         # We use `0` as a padding, so ignore it's term frequency
         tf[:, 0] *= 0  # type: ignore
         return tf
+
+    def _token_counts(
+        self, docs: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Returns the non-zero entries of `_tf(docs)` without building the dense
+        (len(docs), vocab_size) matrix, which takes gigabytes for a few thousand
+        documents with a 30k token vocabulary.
+
+        :param docs: 2D shaped array of each document's token ids
+        :type docs: numpy.ndarray
+        :return: `(rows, token_ids, counts)`, sorted by row and then by token id
+        :rtype: tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]
+        """
+        if self._tokenizer is None:
+            raise ValueError(
+                "Tokenizer not provided. Provide a tokenizer or set `use_default_params` to True"
+            )
+        docs = np.asarray(docs)
+        if docs.shape[0] == 0:
+            raise ValueError("No documents provided for encoding")
+        # a batch with no tokens at all can come back as an empty float array
+        if docs.size and not np.issubdtype(docs.dtype, np.integer):
+            raise TypeError(f"Token ids must be integers, got {docs.dtype}.")
+        vocab_size = self._tokenizer.vocab_size
+        rows, cols = np.nonzero(docs)  # `0` is padding, as in `_tf`
+        ids = docs[rows, cols].astype(np.int64)
+        if ids.size and (ids.min() < 0 or ids.max() >= vocab_size):
+            # such an id would be counted for another document below
+            raise ValueError(
+                f"The tokenizer returned a token id outside its vocab_size ({vocab_size})."
+            )
+        keys, counts = np.unique(
+            rows.astype(np.int64) * vocab_size + ids, return_counts=True
+        )
+        return keys // vocab_size, keys % vocab_size, counts
 
     def _df(self, queries: np.ndarray) -> np.ndarray:
         """Returns the amount of times each token in the query appears in trained corpus
@@ -338,12 +376,15 @@ class BM25Encoder(SparseEncoder, FittableMixin, AsymmetricSparseMixin):
             raise ValueError("No documents provided for encoding")
         batch_size = batch_size or len(documents)
         queries_ids = self._tokenizer.tokenize(documents, pad=True)
-        tf = self._tf(queries_ids)  # (batch_size, vocab_size)
-        tf_sum = tf.sum(axis=1)  # (batch_size, 1)
+        # only the tokens each document contains get a value, so work on those
+        # rather than on a dense (len(documents), vocab_size) matrix
+        rows, token_ids, tf = self._token_counts(queries_ids)
+        tf_sum = np.zeros(len(documents), dtype=tf.dtype)
+        np.add.at(tf_sum, rows, tf)
         length_ratio = (
-            tf_sum[:, np.newaxis] / self._avg_doc_len
+            tf_sum[rows] / self._avg_doc_len
             if self._avg_doc_len > 0
-            else np.zeros((tf.shape[0], 1), dtype=float)
+            else np.zeros(tf.shape[0], dtype=float)
         )
         denom = self.k1 * ((1.0 - self.b) + self.b * length_ratio) + tf
         tf_normed = np.divide(
@@ -351,9 +392,22 @@ class BM25Encoder(SparseEncoder, FittableMixin, AsymmetricSparseMixin):
             denom,
             out=np.zeros_like(tf, dtype=float),
             where=denom != 0,
-        )  # (batch_size, vocab_size)
+        )
 
-        return self._array_to_sparse_embeddings(tf_normed)
+        keep = tf_normed != 0
+        rows, token_ids, tf_normed = rows[keep], token_ids[keep], tf_normed[keep]
+        # `rows` is sorted, so each document's entries are one slice
+        bounds = np.searchsorted(rows, np.arange(len(documents) + 1))
+        embeddings = []
+        for start, end in zip(bounds[:-1], bounds[1:]):
+            if start == end:
+                # no tokens in the corpus vocabulary: one zero entry, as
+                # `_array_to_sparse_embeddings` gives for an all-zero row
+                embeddings.append(SparseEmbedding(embedding=np.zeros((1, 2))))
+            else:
+                compact = np.array([token_ids[start:end], tf_normed[start:end]]).T
+                embeddings.append(SparseEmbedding.from_compact_array(compact))
+        return embeddings
 
     def model(self, docs: List[str]) -> list[SparseEmbedding]:
         """Encode documents using BM25, with different encoding for queries vs documents to be indexed.
