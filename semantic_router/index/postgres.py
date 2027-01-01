@@ -71,14 +71,18 @@ def parse_vector(vector_str: Union[str, Any]) -> List[float]:
 
 
 def clean_route_name(route_name: str) -> str:
-    """Cleans and formats the route name by stripping spaces and replacing them with hyphens.
+    """Cleans and formats the route name for use in a record id.
+
+    "%" and " " are percent-encoded so distinct route names keep distinct
+    record ids: "a b" -> "a%20b", while "a-b" stays "a-b" and
+    "a%20b" -> "a%2520b".
 
     :param route_name: The original route name.
     :type route_name: str
     :return: The cleaned and formatted route name.
     :rtype: str
     """
-    return route_name.strip().replace(" ", "-")
+    return route_name.strip().replace("%", "%25").replace(" ", "%20")
 
 
 class PostgresIndexRecord(BaseModel):
@@ -101,7 +105,7 @@ class PostgresIndexRecord(BaseModel):
                 "You can install it with: `pip install 'semantic-router[postgres]'`"
             )
         super().__init__(**data)
-        clean_route = self.route.strip().replace(" ", "-")
+        clean_route = clean_route_name(self.route)
         if len(clean_route) > 255:
             raise ValueError(
                 f"The cleaned route name '{clean_route}' exceeds the 255 character limit."

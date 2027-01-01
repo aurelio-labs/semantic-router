@@ -10,7 +10,11 @@ import numpy as np
 import pytest
 from aiohttp import web
 
-from semantic_router.index.pinecone import PineconeIndex
+from semantic_router.index.pinecone import (
+    PineconeIndex,
+    PineconeRecord,
+    clean_route_name,
+)
 
 
 async def _serve(status: int, body: str):
@@ -295,3 +299,18 @@ async def test_counts_the_vectors_of_the_namespace(namespace, namespaces, count)
         ),
     ):
         assert await idx.alen() == count
+
+
+def test_record_ids_distinguish_space_hyphen_and_percent_route_names():
+    # "a b" used to clean to "a-b", so with the same utterance it overwrote
+    # the "a-b" record on upsert (and vice versa).
+    ids = {
+        route: PineconeRecord(values=[1.0, 0.0], route=route, utterance="same").id
+        for route in ("a b", "a-b", "a%20b")
+    }
+    assert len(set(ids.values())) == 3
+    assert ids["a-b"].startswith("a-b#")
+    # Re-adding the exact same route and utterance stays idempotent.
+    again = PineconeRecord(values=[0.0, 1.0], route="a b", utterance="same")
+    assert again.id == ids["a b"]
+    assert clean_route_name("a b") == "a%20b"
