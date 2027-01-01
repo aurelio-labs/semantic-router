@@ -134,6 +134,20 @@ class TestTfidfEncoder:
         for d in docs:
             assert dot(d, d) == pytest.approx(1.0)
 
+    def test_unseen_words_count_in_the_length_of_the_query(self, tfidf_encoder):
+        tfidf_encoder.fit(
+            [Route(name="billing", utterances=["i want a refund", "a wrong charge"])]
+        )
+        alone, mixed, repeated = (
+            e.to_dict() for e in tfidf_encoder(["refund", "refund zebra", "refund z z"])
+        )
+        refund = tfidf_encoder.word_index["refund"]
+        # smoothed idf over 2 utterances: "refund" is in one, "zebra" and "z" in none
+        seen, unseen = np.log(3 / 2) + 1, np.log(3 / 1) + 1
+        assert alone == {refund: pytest.approx(1.0)}
+        assert mixed == {refund: pytest.approx(seen / np.hypot(seen, unseen))}
+        assert repeated == {refund: pytest.approx(seen / np.hypot(seen, 2 * unseen))}
+
     @pytest.mark.parametrize(
         ("utterance", "expected_words"),
         [

@@ -169,6 +169,19 @@ def test_hybrid_router_answers_a_query_with_no_tokens(query):
     assert got.confidence == pytest.approx(want.confidence * 0.5)
 
 
+@pytest.mark.parametrize("encoder", ["BM25Encoder", "TfidfEncoder"])
+def test_words_no_route_has_lower_the_sparse_score(encoder):
+    from semantic_router import encoders
+
+    # alpha 0.0 is sparse only
+    r = IndexedRouter(
+        FakeEncoder(), ROUTES, sparse_encoder=getattr(encoders, encoder)(), alpha=0.0
+    )
+    known, mixed = r("refund"), r("zebra museum refund")
+    assert known.name == mixed.name == "billing"
+    assert 0 < mixed.confidence < known.confidence / 2
+
+
 def test_hybrid_scores_do_not_depend_on_the_length_of_the_embeddings():
     from semantic_router.encoders import TfidfEncoder
 

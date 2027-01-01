@@ -318,16 +318,22 @@ class TestBM25ATIREFormula:
 
         assert rank(normalised) == rank(raw)
 
-    def test_query_terms_outside_corpus_are_dropped(self, word_encoder):
-        """Terms absent from the corpus have df=0, so no IDF can be computed and
-        they must not contribute weight.
+    def test_query_terms_outside_corpus_count_in_the_normalisation(self, word_encoder):
+        """Terms absent from the corpus can't match, so they get no weight, but
+        they still take their share of the normalised mass.
         """
-        eta_id = VOCAB.index("eta") + 1
+        alpha_id, eta_id = VOCAB.index("alpha") + 1, VOCAB.index("eta") + 1
         weights = word_encoder.encode_queries(["alpha eta"])[0].to_dict()
 
-        assert weights.get(eta_id, 0.0) == pytest.approx(0.0)
-        # The remaining weight still carries the full normalised mass.
-        assert sum(weights.values()) == pytest.approx(1.0 / (word_encoder.k1 + 1.0))
+        # log((N + 1) / (df + 0.5)) with N=3, for df=1 ("alpha") and df=0 ("eta")
+        alpha_idf, eta_idf = np.log(4 / 1.5), np.log(4 / 0.5)
+        expected = alpha_idf / (alpha_idf + eta_idf) / (word_encoder.k1 + 1.0)
+        assert eta_id not in weights
+        assert weights == {alpha_id: pytest.approx(expected)}
+
+    def test_query_with_only_unseen_terms_scores_zero(self, word_encoder):
+        weights = word_encoder.encode_queries(["eta eta"])[0].to_dict()
+        assert weights == {0: 0.0}
 
     def test_longer_documents_score_lower(self, word_encoder):
         """A single occurrence of a term is worth less in a longer document."""

@@ -42,6 +42,8 @@ class BM25Encoder(SparseEncoder, FittableMixin, AsymmetricSparseMixin):
     1. IDF smoothing. We compute `log((N + 1) / (df_t + 0.5))` rather than
        `log(N / df_t)`, to avoid a division by zero for unseen terms. This
        preserves the strictly-positive IDF that the ATIRE variant exists for.
+       A query term that no utterance contains gets the largest IDF. It can't
+       match anything, but it still counts in the normalization below.
 
     2. Query weight normalization. The paper produces an unbounded relevance
        score, which is fine for a search engine that only ranks within a single
@@ -262,16 +264,14 @@ class BM25Encoder(SparseEncoder, FittableMixin, AsymmetricSparseMixin):
         # see footnote 1 of the paper) and stays monotonically decreasing in
         # `df_t`, but it is a smoothed variant rather than the paper's formula.
         # It weights common terms slightly less harshly than `log(N / df_t)`.
-        df = df + np.where(df > 0, 0.5, 0)
-        idf = np.divide(N + 1, df, out=np.zeros_like(df), where=df != 0)
+        qtf = self._tf(queries_ids)  # (batch_size, vocab_size)
         idf = np.log(
-            idf, out=np.zeros_like(df), where=df != 0
+            (N + 1) / (df + 0.5), out=np.zeros(df.shape), where=qtf > 0
         )  # (batch_size, vocab_size)
 
         # The paper sums over the query terms `t ∈ q`, so a term repeated in the
         # query contributes once per occurrence. Weighting IDF by the query term
         # frequency is equivalent, and keeps the operation vectorised.
-        qtf = self._tf(queries_ids)  # (batch_size, vocab_size)
         weighted_idf = idf * qtf
 
         # DEVIATION FROM THE ATIRE PAPER: the paper's RSV is an unbounded sum,
@@ -279,8 +279,11 @@ class BM25Encoder(SparseEncoder, FittableMixin, AsymmetricSparseMixin):
         # scores against a fixed threshold, so they must be comparable across
         # queries too. Two steps make that so:
         #
-        #   1. L1-normalize, so the weights sum to 1 regardless of how long the
-        #      query is or how rare its terms are.
+        #   1. L1-normalize over every term of the query, so the weights sum to 1
+        #      regardless of how long the query is or how rare its terms are. Terms
+        #      that no utterance contains are part of that sum but are not returned,
+        #      as they can't match. Leaving them out of the sum would give a query
+        #      that shares one word with a route the score of a full match.
         #   2. Divide by `k1 + 1`, so the weights sum to `1 / (k1 + 1)`.
         #
         # `encode_documents` returns values in (0, k1 + 1] (it keeps the paper's
@@ -298,7 +301,7 @@ class BM25Encoder(SparseEncoder, FittableMixin, AsymmetricSparseMixin):
             weighted_idf,
             denominator,
             out=np.zeros_like(weighted_idf),
-            where=weighted_idf != 0,
+            where=(qtf > 0) & (df > 0),
         )
 
         return self._array_to_sparse_embeddings(idf_norm)
