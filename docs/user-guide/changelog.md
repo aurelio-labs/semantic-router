@@ -5,7 +5,7 @@ description: What changed in each Semantic Router release.
 
 ### v1.7.0
 
-`1.7.0` lets local indexes return every match, updates a stored route's settings when you add it again, and fixes seven bugs. Check these before you upgrade:
+`1.7.0` lets local indexes return every match, updates a stored route's settings when you add it again, and fixes eight bugs. Check these before you upgrade:
 
 - **You use a `Chain` that has its own `confidence_threshold` and a calibrator, fitted or loaded:** it can now ask a later router where it used to return no route.
 - **You pass `threshold=` to a `Chain` call:** it now also decides whether the next router is asked, so a call can return a different route or ask more or fewer routers.
@@ -50,6 +50,11 @@ If none of these is you, there's nothing to change in code written for `1.6.0`.
 #### Fix: `BM25Encoder` handles documents with no known words
 
 - With `b=1.0`, or when no stored utterance had a word the tokenizer knows, a document with no known words was encoded as `NaN`. It now gets zero weights. ([#939](https://github.com/aurelio-labs/semantic-router/pull/939))
+
+#### Fix: `BM25Encoder` no longer needs gigabytes for large route sets
+
+- `fit()` and `encode_documents()` built a table of every utterance against the whole vocabulary. For 1,000 utterances with the default tokenizer, peak memory falls from about 1 GB to 2 MB. Scores are unchanged. ([#945](https://github.com/aurelio-labs/semantic-router/pull/945))
+- With a tokenizer of your own, an id that isn't a whole number or is outside its `vocab_size` raises an error.
 
 #### Fix: Deleting from a `QdrantIndex` before the first `add()` does nothing
 
