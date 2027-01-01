@@ -423,3 +423,15 @@ class TestBM25Memory:
         assert len(encoded) == len(documents)
         for got, want in zip(encoded, expected):
             np.testing.assert_array_equal(got.embedding, want.embedding)
+
+
+@pytest.mark.parametrize("bad_id", [-1, len(VOCAB) + 1])
+def test_a_token_id_outside_the_vocabulary_is_an_error(word_encoder, mocker, bad_id):
+    """It must not be counted as a token of the next document."""
+    mocker.patch.object(
+        WordTokenizer, "tokenize", return_value=np.array([[1, bad_id], [2, 3]])
+    )
+    with pytest.raises(ValueError, match="outside its vocab_size"):
+        word_encoder.fit([Route(name="a", utterances=["x", "y"])])
+    with pytest.raises(ValueError, match="outside its vocab_size"):
+        word_encoder.encode_documents(["x", "y"])

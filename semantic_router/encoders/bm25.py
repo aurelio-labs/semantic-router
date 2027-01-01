@@ -216,6 +216,11 @@ class BM25Encoder(SparseEncoder, FittableMixin, AsymmetricSparseMixin):
         rows, cols = np.nonzero(docs)  # `0` is padding, as in `_tf`
         # an empty batch can come back as a float array, so cast the ids
         ids = docs[rows, cols].astype(np.int64)
+        if ids.size and (ids.min() < 0 or ids.max() >= vocab_size):
+            # such an id would be counted for another document below
+            raise ValueError(
+                f"The tokenizer returned a token id outside its vocab_size ({vocab_size})."
+            )
         keys, counts = np.unique(
             rows.astype(np.int64) * vocab_size + ids, return_counts=True
         )
