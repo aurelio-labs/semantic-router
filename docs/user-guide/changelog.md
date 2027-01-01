@@ -3,6 +3,63 @@ title: Changelog
 description: What changed in each Semantic Router release.
 ---
 
+### v1.7.0
+
+`1.7.0` lets local indexes return every match, updates a stored route's settings when you add it again, and fixes eight bugs. Check these before you upgrade:
+
+- **You use a `Chain` that has its own `confidence_threshold` and a calibrator, fitted or loaded:** it can now ask a later router where it used to return no route.
+- **You pass `threshold=` to a `Chain` call:** it now also decides whether the next router is asked, so a call can return a different route or ask more or fewer routers.
+- **You pass a `top_k` below 1:** that's now an error. Use `None` for every result on a local index, or a positive integer on a remote one.
+- **You add routes that are already stored, with new settings:** on a dense router the new settings now take effect.
+- **You add a route to a `DecisionRouter` under a name it already has:** the new route now replaces the old one.
+
+If none of these is you, there's nothing to change in code written for `1.6.0`.
+
+#### New: `top_k=None` returns every result
+
+- `LocalIndex`, `HybridLocalIndex` and an `IndexedRouter` that uses one accept `top_k=None`, which is useful for reranking. Saving and loading the router keeps it. The remote indexes need a number, so `None` raises an error there. ([#900](https://github.com/aurelio-labs/semantic-router/issues/900), [#924](https://github.com/aurelio-labs/semantic-router/pull/924))
+- A `top_k` below 1 raises a `ValueError` on every index. On local indexes, `0` used to return everything by accident.
+
+#### New: Adding a stored route again updates its settings
+
+- On a dense `IndexedRouter`, adding a route that was already in the index kept its old `confidence_threshold`, `description` and `metadata`. They're now updated on the stored records, and only new utterances are encoded. ([#890](https://github.com/aurelio-labs/semantic-router/pull/890))
+- Building a router on an existing index updates the settings too. As before, it also encodes the utterances you pass.
+- Indexes have new `update_metadata()` and `aupdate_metadata()` methods. They're optional on a custom index: without them, a stored route keeps its old settings and the router logs a warning. An index that can't list its records with `get_utterances()` works as before, with no warning.
+
+#### Fix: A fitted chain asks the next router instead of dropping its answer
+
+- A `Chain` with its own `confidence_threshold` could stop at a router, lower that router's confidence with its own calibration, and then return no route. It now moves on to the next router. This applies when the router it stopped at has no threshold of its own for that route. ([#905](https://github.com/aurelio-labs/semantic-router/issues/905), [#931](https://github.com/aurelio-labs/semantic-router/pull/931))
+- **What to do:** nothing is required, but check the results and the cost, because later routers can be asked more often. If you fit the chain with `fit()` or `afit()`, calibrate each router in it first. Chains without a calibrator behave as before.
+
+#### Fix: A chain follows the `threshold=` of a call when it decides to stop
+
+- `chain(query, threshold=0.9)` used the configured thresholds to decide when to stop, and applied `0.9` only to the final answer. It could return no route without asking a later router that was sure enough. The call's threshold now decides both, in nested chains too. Calls without `threshold=` behave as before. ([#942](https://github.com/aurelio-labs/semantic-router/pull/942))
+
+#### Fix: Deleting a Pinecone route no longer deletes its namesakes
+
+- On `PineconeIndex`, deleting the route `a` also deleted a route called `a#b`. Only the route you name is deleted now. Routes that were already deleted this way have to be added again. ([#922](https://github.com/aurelio-labs/semantic-router/issues/922), [#923](https://github.com/aurelio-labs/semantic-router/pull/923))
+
+#### Fix: Adding a route again to a `DecisionRouter` replaces it
+
+- Both copies used to stay in `routes`, and the old `confidence_threshold` still decided. The new route now replaces the old one whole and keeps its place. This covers `add()`, `aadd()`, and a list that names the same route twice, where the last one wins. ([#919](https://github.com/aurelio-labs/semantic-router/issues/919), [#933](https://github.com/aurelio-labs/semantic-router/pull/933))
+
+#### Fix: `OpenAIEncoder` truncates long texts that contain special tokens
+
+- A text over the token limit that contained a special token such as `<|endoftext|>` raised a `ValueError`. It's now truncated like any other long text. ([#936](https://github.com/aurelio-labs/semantic-router/pull/936))
+
+#### Fix: `BM25Encoder` handles documents with no known words
+
+- With `b=1.0`, or when no stored utterance had a word the tokenizer knows, a document with no known words was encoded as `NaN`. It now gets zero weights. ([#939](https://github.com/aurelio-labs/semantic-router/pull/939))
+
+#### Fix: `BM25Encoder` no longer needs gigabytes for large route sets
+
+- `fit()` and `encode_documents()` built a table of every utterance against the whole vocabulary. For 1,000 utterances with the default tokenizer, peak memory falls from about 1 GB to 2 MB. Scores are unchanged. ([#945](https://github.com/aurelio-labs/semantic-router/pull/945))
+- With a tokenizer of your own, an id that isn't a whole number or is outside its `vocab_size` raises an error.
+
+#### Fix: Deleting from a `QdrantIndex` before the first `add()` does nothing
+
+- `delete()` and `adelete()` raised an error when the collection didn't exist yet. ([#943](https://github.com/aurelio-labs/semantic-router/pull/943))
+
 ### v1.6.0
 
 `1.6.0` fixes two bugs in hybrid routing, and each can change which route you get:
