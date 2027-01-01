@@ -443,6 +443,99 @@ def test_postgres_adds_the_metadata_column_to_an_older_table(make_index):
     assert as_dicts(index.get_routes()) == as_dicts(ROUTES)
 
 
+@pytest.mark.parametrize("backend", [PineconeIndex, PostgresIndex])
+@pytest.mark.parametrize("use_async", [False, True])
+@pytest.mark.asyncio
+async def test_distinct_routes_with_the_same_normalized_name(
+    make_index, backend, use_async
+):
+    index = make_index(backend)
+    routes = [Route(name=name, utterances=["same"]) for name in ("a b", "a-b", " a b ")]
+    kwargs = records(index, routes)
+    if use_async:
+        await index.aadd(**kwargs)
+    else:
+        index.add(**kwargs)
+    assert as_dicts(index.get_routes()) == as_dicts(routes)
+
+    await index.aadd(**records(index, routes[::-1]), batch_size=1)
+    assert len(index) == 3
+    if use_async:
+        await index.adelete("a b")
+    else:
+        index.delete("a b")
+    assert as_dicts(index.get_routes()) == as_dicts(routes[1:])
+
+
+@pytest.mark.parametrize("backend", [PineconeIndex, PostgresIndex])
+@pytest.mark.parametrize("old_name", ["a b", "a-b"])
+@pytest.mark.asyncio
+async def test_upsert_preserves_legacy_route_identity(make_index, backend, old_name):
+    import uuid
+
+    index = make_index(backend)
+    index.dimensions = DIMS
+    other_name = "a-b" if old_name == "a b" else "a b"
+    # Seed a pre-upgrade record independently of the current ID generator.
+    if isinstance(index, PineconeIndex):
+        index.index = index._init_index(force_create=True)
+        index.index.upsert(
+            vectors=[
+                {
+                    "id": "a-b#" + hashlib.sha256(b"same").hexdigest(),
+                    "values": [1.0, 0.0, 0.0],
+                    "metadata": {"sr_route": old_name, "sr_utterance": "same"},
+                }
+            ],
+            namespace=index.namespace,
+        )
+        index = make_index(PineconeIndex, name=index.index_name)
+    else:
+        index._init_index(force_create=True)
+        ns = uuid.uuid5(uuid.NAMESPACE_DNS, "a-b")
+        conn = index._connect()
+        conn.execute(
+            f"INSERT INTO {index._get_table_name()} (id, route, utterance, vector) "
+            "VALUES (%s, %s, 'same', '[1,0,0]')",
+            ("a-b#" + str(uuid.uuid5(ns, "same")), old_name),
+        )
+        conn.commit()
+
+    old = Route(name=old_name, utterances=["same"], description="updated")
+    other = Route(name=other_name, utterances=["same"])
+    index.add(**records(index, [other, old]))
+    assert as_dicts(index.get_routes()) == as_dicts([old, other])
+    await index.aadd(**records(index, [old, other]))
+    assert len(index) == 2
+    updated = other.model_copy(update={"description": "other route"})
+    await index.aupdate_metadata(other_name, _record_metadata(updated))
+    assert as_dicts(index.get_routes()) == as_dicts([old, updated])
+    await index.adelete(other_name)
+    assert as_dicts(index.get_routes()) == as_dicts([old])
+    index.delete(old_name)
+    assert len(index) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_async", [False, True])
+async def test_new_pinecone_index_skips_legacy_fetch(make_index, use_async):
+    from unittest.mock import patch
+
+    from semantic_router.index.pinecone import _legacy_ids
+
+    index = make_index(PineconeIndex)
+    kwargs = records(index, ROUTES)
+    with patch(
+        "semantic_router.index.pinecone._legacy_ids", wraps=_legacy_ids
+    ) as lookup:
+        if use_async:
+            await index.aadd(**kwargs)
+        else:
+            index.add(**kwargs)
+        lookup.assert_not_called()
+    assert as_dicts(index.get_routes()) == as_dicts(ROUTES)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("use_async", [False, True])
 async def test_qdrant_delete_before_first_add_is_a_noop(make_index, use_async):

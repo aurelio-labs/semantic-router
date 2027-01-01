@@ -20,6 +20,8 @@ In version 1 the index holds your routes, and the router is a client of it:
 - **Passing `routes=` adds or updates, and never deletes.** Routes already in the index that aren't in your list stay there. Remove one with `router.remove(name=...)`.
 - **`router.routes` is a view of the index.** The router fills it from the index when it's built, after its own `add()` and `remove()`, and whenever you refresh it. It never writes routes anywhere else. See [sharing an index](#sharing-an-index).
 
+**Upgrading Pinecone and Postgres indexes.** New records distinguish exact route names, including `a b` and `a-b` with the same utterance. Existing records keep their IDs when rewritten, so you don't need to rebuild the index. When you open an existing Pinecone index, writes check old IDs in batches. The client that creates a new index skips these checks. Deletion verifies the stored route name. Upgrade all writers before using names that previously collided. Older writers can still overwrite records or create duplicates. If a previous write already replaced a record, add the missing route again from your source data.
+
 There is no sync step, and no `auto_sync`: there's only one copy of your routes to keep right. (0.x kept a second copy in the router and reconciled the two. The [migration guide](../guides/migration-to-v1#sync-is-gone) covers moving off it.)
 
 ## Local indexes

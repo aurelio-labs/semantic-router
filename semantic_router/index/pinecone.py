@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import hashlib
 import json
 import math
@@ -28,9 +29,26 @@ def clean_route_name(route_name: str) -> str:
     return route_name.strip().replace(" ", "-")
 
 
-def _filter_route_ids(ids: list[str], clean_route: str) -> list[str]:
-    # Route names may contain "#". Only the last "#" separates the utterance hash.
-    return [vid for vid in ids if vid.rpartition("#")[0] == clean_route]
+def _legacy_ids(batch: List[Dict]) -> list[str]:
+    """Pre-upgrade IDs used only the normalized prefix and utterance hash."""
+    ids = []
+    for record in batch:
+        meta = record["metadata"]
+        digest = hashlib.sha256(meta[SR_UTTERANCE].encode()).hexdigest()
+        ids.append(f"{clean_route_name(meta[SR_ROUTE])}#{digest}")
+    return ids
+
+
+def _reuse_legacy_ids(batch: List[Dict], ids: list[str], fetched: Any) -> None:
+    """Keep an existing key only for its original (route, utterance) pair."""
+    for record, key in zip(batch, ids):
+        old = getattr(fetched.vectors.get(key), "metadata", None) or {}
+        meta = record["metadata"]
+        if (
+            old.get(SR_ROUTE) == meta[SR_ROUTE]
+            and old.get(SR_UTTERANCE) == meta[SR_UTTERANCE]
+        ):
+            record["id"] = key
 
 
 class DeleteRequest(BaseModel):
@@ -103,9 +121,11 @@ class PineconeRecord(BaseModel):
         """
         super().__init__(**data)
         clean_route = clean_route_name(self.route)
-        # Use SHA-256 for a more secure hash
-        utterance_id = hashlib.sha256(self.utterance.encode()).hexdigest()
-        self.id = f"{clean_route}#{utterance_id}"
+        # Keep prefix listing compatible. The shorter suffix cannot overlap a
+        # legacy 64-digit hex digest or increase the maximum ID length.
+        pair = json.dumps([self.route, self.utterance], separators=(",", ":"))
+        digest = hashlib.sha256(pair.encode()).digest()
+        self.id = f"{clean_route}#v2:{base64.urlsafe_b64encode(digest).decode()}"
         # Pinecone rejects null metadata values, so unset fields are left out
         self.metadata = {
             **{k: v for k, v in self.metadata.items() if v is not None},
@@ -432,6 +452,7 @@ class PineconeIndex(BaseIndex):
                         metric=self.metric,
                         spec=self.ServerlessSpec(cloud=self.cloud, region=self.region),
                     )
+                    self._created_here = True
                 except Exception as e:
                     # If index creation is forbidden (likely quota), surface a clear
                     # instruction to reuse an existing index instead of adding fallback logic.
@@ -587,6 +608,17 @@ class PineconeIndex(BaseIndex):
         else:
             self.host = ""
 
+    # Only the handle that successfully created the index can rule out old IDs.
+    _created_here: bool = False
+
+    def _legacy_pages(self, batch: List[Dict]):
+        if self._created_here:
+            return
+        # Bound fetch requests even for large upsert batches.
+        for i in range(0, len(batch), 100):
+            page = batch[i : i + 100]
+            yield page, _legacy_ids(page)
+
     def _batch_upsert(self, batch: List[Dict]):
         """Helper method for upserting a single batch of records.
 
@@ -641,8 +673,15 @@ class PineconeIndex(BaseIndex):
         if self.index is None:
             self.dimensions = self.dimensions or len(embeddings[0])
             self.index = self._init_index(force_create=True)
+        if self.index is None:
+            raise ValueError("Index is None, could not upsert.")
         for i in range(0, len(vectors_to_upsert), batch_size):
             batch = vectors_to_upsert[i : i + batch_size]
+            for page, ids in self._legacy_pages(batch):
+                fetched = self.index.fetch(
+                    ids=list(dict.fromkeys(ids)), namespace=self.namespace
+                )
+                _reuse_legacy_ids(page, ids, fetched)
             self._batch_upsert(batch)
 
     async def aadd(
@@ -697,8 +736,10 @@ class PineconeIndex(BaseIndex):
         :rtype: list[str]
         """
         clean_route = clean_route_name(route_name)
-        ids, _ = self._get_all(prefix=f"{clean_route}#")
-        return _filter_route_ids(ids, clean_route)
+        ids, metadata = self._get_all(prefix=f"{clean_route}#", include_metadata=True)
+        return [
+            key for key, meta in zip(ids, metadata) if meta.get(SR_ROUTE) == route_name
+        ]
 
     async def _async_get_route_ids(self, route_name: str):
         """Get the IDs of the routes in the index.
@@ -709,8 +750,12 @@ class PineconeIndex(BaseIndex):
         :rtype: list[str]
         """
         clean_route = clean_route_name(route_name)
-        ids, _ = await self._async_get_all(prefix=f"{clean_route}#")
-        return _filter_route_ids(ids, clean_route)
+        ids, metadata = await self._async_get_all(
+            prefix=f"{clean_route}#", include_metadata=True
+        )
+        return [
+            key for key, meta in zip(ids, metadata) if meta.get(SR_ROUTE) == route_name
+        ]
 
     def _get_all(self, prefix: Optional[str] = None, include_metadata: bool = False):
         """Retrieves all vector IDs from the Pinecone index using pagination.
@@ -790,7 +835,8 @@ class PineconeIndex(BaseIndex):
         :param metadata: The new metadata.
         :type metadata: Dict[str, Any]
         """
-        ids = self._get_route_ids(route_name)
+        # _with_metadata checks the exact route on the fetched vectors.
+        ids, _ = self._get_all(prefix=f"{clean_route_name(route_name)}#")
         for i in range(0, len(ids), 100):
             fetched = self.index.fetch(  # type: ignore[union-attr]
                 ids=ids[i : i + 100], namespace=self.namespace
@@ -806,7 +852,7 @@ class PineconeIndex(BaseIndex):
         :param metadata: The new metadata.
         :type metadata: Dict[str, Any]
         """
-        ids = await self._async_get_route_ids(route_name)
+        ids, _ = await self._async_get_all(prefix=f"{clean_route_name(route_name)}#")
         if not ids:
             return
         from pinecone import PineconeAsyncio
@@ -1108,6 +1154,7 @@ class PineconeIndex(BaseIndex):
         self.client.delete_index(self.index_name)
         # a recreated index gets a new data-plane host
         self.index = None
+        self._created_here = False
         self.host = ""
         self._metric_read = False
 
@@ -1128,6 +1175,7 @@ class PineconeIndex(BaseIndex):
                 if response.status != 202:
                     raise Exception(f"Failed to delete index: {response.status}", res)
         self.index = None
+        self._created_here = False
         self.host = ""
         self._metric_read = False
         return res
@@ -1268,6 +1316,11 @@ class PineconeIndex(BaseIndex):
                     "Could not resolve Pinecone index host for async upsert"
                 )
             async with apc.IndexAsyncio(host=index_host) as aindex:
+                for page, ids in self._legacy_pages(vectors):
+                    fetched = await aindex.fetch(
+                        ids=list(dict.fromkeys(ids)), namespace=namespace
+                    )
+                    _reuse_legacy_ids(page, ids, fetched)
                 return await aindex.upsert(vectors=vectors, namespace=namespace)
 
     async def _async_create_index(
@@ -1310,6 +1363,7 @@ class PineconeIndex(BaseIndex):
                     raise Exception(
                         f"Failed to create index: {response.status} : {error_message}"
                     )
+                self._created_here = response.status != 409
                 return await response.json(content_type=None)
 
     async def _async_delete(self, ids: list[str], namespace: str = ""):

@@ -137,6 +137,7 @@ async def test_init_async_index_uses_the_index_after_creating_it(status):
     described = (200, {"host": "test-1a2b.svc.pinecone.io", "dimension": 3})
     idx = await _init_async(NO_INDEXES, NOT_FOUND, (status, {}), described)
     assert idx.host.endswith("test-1a2b.svc.pinecone.io")
+    assert idx._created_here is (status == 201)
 
 
 @pytest.mark.asyncio
