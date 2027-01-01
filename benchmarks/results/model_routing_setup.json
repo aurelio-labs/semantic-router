@@ -1,0 +1,1125 @@
+{
+ "llmrouterbench": {
+  "tiers": [
+   "qwen3-235b-a22b-2507",
+   "gpt-5",
+   "gemini-2.5-pro"
+  ],
+  "reference": "gemini-2.5-pro",
+  "runs": {
+   "None": {
+    "top_k": 5,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      1.004904
+     ],
+     "b": [
+      -0.339525
+     ]
+    },
+    "right_route": 0.6875,
+    "quality": {
+     "threshold": 0.0,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "expert exam": 1,
+      "factual trivia": 2,
+      "general exam": 1,
+      "graduate science": 1,
+      "math": 1,
+      "open-ended request": 2,
+      "repository bug fix": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "expert exam": 1,
+      "factual trivia": 0,
+      "general exam": 1,
+      "graduate science": 1,
+      "math": 1,
+      "open-ended request": 2,
+      "repository bug fix": 0
+     }
+    }
+   },
+   "aime": {
+    "top_k": 5,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      1.121701
+     ],
+     "b": [
+      -0.433978
+     ]
+    },
+    "right_route": 0.69,
+    "quality": {
+     "threshold": 0.0,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "expert exam": 1,
+      "factual trivia": 2,
+      "general exam": 1,
+      "graduate science": 1,
+      "math": 1,
+      "open-ended request": 2,
+      "repository bug fix": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "expert exam": 1,
+      "factual trivia": 0,
+      "general exam": 1,
+      "graduate science": 1,
+      "math": 1,
+      "open-ended request": 2,
+      "repository bug fix": 0
+     }
+    }
+   },
+   "arenahard": {
+    "top_k": 5,
+    "aggregation": "max",
+    "calibrator": {
+     "a": [
+      2.535204
+     ],
+     "b": [
+      -0.064498
+     ]
+    },
+    "right_route": 0.7055,
+    "quality": {
+     "threshold": 0.0,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "expert exam": 1,
+      "factual trivia": 2,
+      "general exam": 1,
+      "graduate science": 1,
+      "math": 1,
+      "repository bug fix": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "expert exam": 1,
+      "factual trivia": 0,
+      "general exam": 1,
+      "graduate science": 1,
+      "math": 1,
+      "repository bug fix": 0
+     }
+    }
+   },
+   "gpqa": {
+    "top_k": 5,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      1.252928
+     ],
+     "b": [
+      -0.376359
+     ]
+    },
+    "right_route": 0.7238,
+    "quality": {
+     "threshold": 0.0,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "expert exam": 1,
+      "factual trivia": 2,
+      "general exam": 1,
+      "math": 1,
+      "open-ended request": 2,
+      "repository bug fix": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "expert exam": 1,
+      "factual trivia": 0,
+      "general exam": 1,
+      "math": 1,
+      "open-ended request": 2,
+      "repository bug fix": 0
+     }
+    }
+   },
+   "hle": {
+    "top_k": 5,
+    "aggregation": "max",
+    "calibrator": {
+     "a": [
+      3.52415
+     ],
+     "b": [
+      -0.180851
+     ]
+    },
+    "right_route": 0.744,
+    "quality": {
+     "threshold": 0.6,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "factual trivia": 0,
+      "general exam": 1,
+      "graduate science": 2,
+      "math": 1,
+      "open-ended request": 2,
+      "repository bug fix": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "factual trivia": 0,
+      "general exam": 1,
+      "graduate science": 1,
+      "math": 1,
+      "open-ended request": 2,
+      "repository bug fix": 0
+     }
+    }
+   },
+   "livecodebench": {
+    "top_k": 5,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      0.785827
+     ],
+     "b": [
+      -0.128201
+     ]
+    },
+    "right_route": 0.6678,
+    "quality": {
+     "threshold": 0.0,
+     "models": {
+      "customer service agent": 1,
+      "expert exam": 1,
+      "factual trivia": 2,
+      "general exam": 1,
+      "graduate science": 1,
+      "math": 1,
+      "open-ended request": 2,
+      "repository bug fix": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "customer service agent": 1,
+      "expert exam": 1,
+      "factual trivia": 0,
+      "general exam": 1,
+      "graduate science": 1,
+      "math": 1,
+      "open-ended request": 2,
+      "repository bug fix": 0
+     }
+    }
+   },
+   "livemathbench": {
+    "top_k": 5,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      1.089867
+     ],
+     "b": [
+      -0.382084
+     ]
+    },
+    "right_route": 0.6954,
+    "quality": {
+     "threshold": 0.0,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "expert exam": 1,
+      "factual trivia": 2,
+      "general exam": 1,
+      "graduate science": 1,
+      "math": 1,
+      "open-ended request": 2,
+      "repository bug fix": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "expert exam": 1,
+      "factual trivia": 0,
+      "general exam": 1,
+      "graduate science": 1,
+      "math": 1,
+      "open-ended request": 2,
+      "repository bug fix": 0
+     }
+    }
+   },
+   "mmlupro": {
+    "top_k": 5,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      1.136806
+     ],
+     "b": [
+      -0.0838
+     ]
+    },
+    "right_route": 0.7803,
+    "quality": {
+     "threshold": 0.7,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "expert exam": 1,
+      "factual trivia": 2,
+      "graduate science": 2,
+      "math": 1,
+      "open-ended request": 2,
+      "repository bug fix": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "expert exam": 1,
+      "factual trivia": 0,
+      "graduate science": 1,
+      "math": 0,
+      "open-ended request": 0,
+      "repository bug fix": 0
+     }
+    }
+   },
+   "simpleqa": {
+    "top_k": 5,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      1.24217
+     ],
+     "b": [
+      -1.17289
+     ]
+    },
+    "right_route": 0.6111,
+    "quality": {
+     "threshold": 0.0,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "expert exam": 1,
+      "general exam": 1,
+      "graduate science": 2,
+      "math": 1,
+      "open-ended request": 2,
+      "repository bug fix": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "expert exam": 1,
+      "general exam": 1,
+      "graduate science": 1,
+      "math": 1,
+      "open-ended request": 2,
+      "repository bug fix": 0
+     }
+    }
+   },
+   "swe-bench": {
+    "top_k": 5,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      0.887049
+     ],
+     "b": [
+      -0.203893
+     ]
+    },
+    "right_route": 0.6814,
+    "quality": {
+     "threshold": 0.0,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "expert exam": 1,
+      "factual trivia": 2,
+      "general exam": 1,
+      "graduate science": 1,
+      "math": 1,
+      "open-ended request": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "coding puzzle": 1,
+      "customer service agent": 1,
+      "expert exam": 1,
+      "factual trivia": 0,
+      "general exam": 1,
+      "graduate science": 1,
+      "math": 1,
+      "open-ended request": 2
+     }
+    }
+   },
+   "tau2": {
+    "top_k": 5,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      0.885436
+     ],
+     "b": [
+      -0.203019
+     ]
+    },
+    "right_route": 0.6867,
+    "quality": {
+     "threshold": 0.0,
+     "models": {
+      "coding puzzle": 1,
+      "expert exam": 1,
+      "factual trivia": 2,
+      "general exam": 1,
+      "graduate science": 1,
+      "math": 1,
+      "open-ended request": 2,
+      "repository bug fix": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.6,
+     "models": {
+      "coding puzzle": 1,
+      "expert exam": 1,
+      "factual trivia": 0,
+      "general exam": 1,
+      "graduate science": 1,
+      "math": 1,
+      "open-ended request": 2,
+      "repository bug fix": 0
+     }
+    }
+   }
+  }
+ },
+ "routerbench": {
+  "tiers": [
+   "mistralai/mixtral-8x7b-chat",
+   "zero-one-ai/Yi-34B-Chat",
+   "gpt-4-1106-preview"
+  ],
+  "reference": "gpt-4-1106-preview",
+  "runs": {
+   "None": {
+    "top_k": 20,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      0.808657
+     ],
+     "b": [
+      -1.161467
+     ]
+    },
+    "right_route": 0.9518,
+    "quality": {
+     "threshold": 0.7,
+     "models": {
+      "abstract2title": 2,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "abstract2title": 0,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    }
+   },
+   "abstract2title": {
+    "top_k": 20,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      0.80652
+     ],
+     "b": [
+      -1.150842
+     ]
+    },
+    "right_route": 0.9518,
+    "quality": {
+     "threshold": 0.7,
+     "models": {
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    }
+   },
+   "accounting_audit": {
+    "top_k": 20,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      0.815359
+     ],
+     "b": [
+      -1.167479
+     ]
+    },
+    "right_route": 0.9526,
+    "quality": {
+     "threshold": 0.7,
+     "models": {
+      "abstract2title": 2,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "abstract2title": 0,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    }
+   },
+   "arc-challenge": {
+    "top_k": 5,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      2.614909
+     ],
+     "b": [
+      -1.554882
+     ]
+    },
+    "right_route": 0.9666,
+    "quality": {
+     "threshold": 0.6,
+     "models": {
+      "abstract2title": 1,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "abstract2title": 1,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    }
+   },
+   "bias_detection": {
+    "top_k": 20,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      0.790687
+     ],
+     "b": [
+      -1.074438
+     ]
+    },
+    "right_route": 0.9527,
+    "quality": {
+     "threshold": 0.7,
+     "models": {
+      "abstract2title": 2,
+      "arc-challenge": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "abstract2title": 0,
+      "arc-challenge": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    }
+   },
+   "chinese": {
+    "top_k": 20,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      0.837625
+     ],
+     "b": [
+      -1.251784
+     ]
+    },
+    "right_route": 0.952,
+    "quality": {
+     "threshold": 0.7,
+     "models": {
+      "abstract2title": 2,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "abstract2title": 0,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    }
+   },
+   "consensus_summary": {
+    "top_k": 20,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      0.791326
+     ],
+     "b": [
+      -1.050642
+     ]
+    },
+    "right_route": 0.9553,
+    "quality": {
+     "threshold": 0.0,
+     "models": {
+      "abstract2title": 0,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "abstract2title": 2,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    }
+   },
+   "grade-school-math": {
+    "top_k": 20,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      1.005141
+     ],
+     "b": [
+      -1.687408
+     ]
+    },
+    "right_route": 0.9488,
+    "quality": {
+     "threshold": 0.7,
+     "models": {
+      "abstract2title": 2,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "abstract2title": 0,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    }
+   },
+   "hellaswag": {
+    "top_k": 20,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      1.270692
+     ],
+     "b": [
+      -4.228146
+     ]
+    },
+    "right_route": 0.9784,
+    "quality": {
+     "threshold": 0.3,
+     "models": {
+      "abstract2title": 1,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 0,
+      "grade-school-math": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "abstract2title": 1,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 0,
+      "grade-school-math": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    }
+   },
+   "mbpp": {
+    "top_k": 20,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      0.805503
+     ],
+     "b": [
+      -1.150809
+     ]
+    },
+    "right_route": 0.9515,
+    "quality": {
+     "threshold": 0.7,
+     "models": {
+      "abstract2title": 2,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "abstract2title": 0,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    }
+   },
+   "mmlu": {
+    "top_k": 10,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      1.355469
+     ],
+     "b": [
+      -1.189586
+     ]
+    },
+    "right_route": 0.946,
+    "quality": {
+     "threshold": 0.8,
+     "models": {
+      "abstract2title": 1,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "winogrande": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "abstract2title": 1,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "winogrande": 2
+     }
+    }
+   },
+   "mtbench": {
+    "top_k": 20,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      0.803017
+     ],
+     "b": [
+      -1.122519
+     ]
+    },
+    "right_route": 0.9527,
+    "quality": {
+     "threshold": 0.6,
+     "models": {
+      "abstract2title": 2,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "abstract2title": 0,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    }
+   },
+   "mtbench-math": {
+    "top_k": 20,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      0.817999
+     ],
+     "b": [
+      -1.182383
+     ]
+    },
+    "right_route": 0.9524,
+    "quality": {
+     "threshold": 0.7,
+     "models": {
+      "abstract2title": 2,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "abstract2title": 0,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    }
+   },
+   "mtbench-reference": {
+    "top_k": 20,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      0.810335
+     ],
+     "b": [
+      -1.155302
+     ]
+    },
+    "right_route": 0.9523,
+    "quality": {
+     "threshold": 0.7,
+     "models": {
+      "abstract2title": 2,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "abstract2title": 0,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    }
+   },
+   "test-match": {
+    "top_k": 20,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      0.808459
+     ],
+     "b": [
+      -1.156677
+     ]
+    },
+    "right_route": 0.952,
+    "quality": {
+     "threshold": 0.7,
+     "models": {
+      "abstract2title": 2,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "abstract2title": 0,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2,
+      "winogrande": 2
+     }
+    }
+   },
+   "winogrande": {
+    "top_k": 20,
+    "aggregation": "sum",
+    "calibrator": {
+     "a": [
+      0.863712
+     ],
+     "b": [
+      -1.39963
+     ]
+    },
+    "right_route": 0.9597,
+    "quality": {
+     "threshold": 0.7,
+     "models": {
+      "abstract2title": 1,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2
+     }
+    },
+    "saver": {
+     "threshold": 0.0,
+     "models": {
+      "abstract2title": 1,
+      "arc-challenge": 2,
+      "bias_detection": 2,
+      "chinese": 2,
+      "consensus_summary": 1,
+      "grade-school-math": 2,
+      "hellaswag": 2,
+      "mbpp": 2,
+      "mmlu": 2
+     }
+    }
+   }
+  }
+ }
+}
