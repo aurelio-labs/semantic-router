@@ -28,6 +28,7 @@ from pydantic import (
 from semantic_router.calibration import Calibrator, Method
 from semantic_router.decision_models import (
     DecisionModel,
+    DecisionModelsDecisionModel,
     GLiNER2DecisionModel,
     NaceDecisionModel,
     SystemOneDecisionModel,
@@ -167,6 +168,7 @@ _DECISION_MODELS: dict[str, tuple[type[DecisionModel], tuple[str, ...]]] = {
     "gliner2": (GLiNER2DecisionModel, ("name", "device", "batch_size")),
     "typesafe": (TypeSafeDecisionModel, _SYSTEMONE_FIELDS),
     "nace": (NaceDecisionModel, _SYSTEMONE_FIELDS),
+    "decisionmodels": (DecisionModelsDecisionModel, _SYSTEMONE_FIELDS),
     "systemone": (SystemOneDecisionModel, _SYSTEMONE_FIELDS),
 }
 
