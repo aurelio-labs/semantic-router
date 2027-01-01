@@ -101,6 +101,10 @@ index = PostgresIndex(
 )
 ```
 
+Each non-empty Postgres `namespace` uses a separate table derived from `index_prefix`, `index_name` and `namespace`. Omitting `namespace`, passing `None` or passing `""` uses the original table. Use database permissions to enforce access control.
+
+**Upgrading**: Earlier versions wrote all namespaces to the original table without recording the namespace. Named namespaces start empty after upgrading. Rebuild them from a trusted source before switching traffic. The original table still contains the old data, so restrict access to it until you have reviewed its contents.
+
 MongoDB Atlas works through Atlas Vector Search. The index creates its collection and vector search index on the first `add`, so there's nothing to set up in Atlas first:
 
 ```python
