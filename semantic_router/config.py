@@ -2,7 +2,7 @@
 
 keys and secrets are never written: a loaded router reads them from the environment
 (`OPENAI_API_KEY`, `JEV_API_KEY`, `PINECONE_API_KEY`...), as it would if built in code.
-a decision router's model is saved like an index: its type, and its non-default params.
+an encoder or a decision model is saved like an index: its type, and its non-default params.
 
 an indexed router on a remote index (pinecone, postgres, a qdrant server) is saved without
 its routes: the index holds them and stays the single source of truth, so the file only
@@ -11,11 +11,13 @@ names the index. an in-memory index keeps nothing between runs, so its file carr
 
 from __future__ import annotations
 
+import inspect
 import json
 from pathlib import Path
 from typing import Annotated, Any, Literal, Union
 
 import yaml
+from openai import NotGiven
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -105,6 +107,16 @@ _ENCODERS: dict[type, EncoderType] = {
     LocalEncoder: EncoderType.LOCAL,
 }
 
+# encoder class -> the params a file may hold besides the name: those that change its vectors
+_ENCODER_FIELDS: dict[type, tuple[str, ...]] = {
+    OpenAIEncoder: ("dimensions",),
+    AzureOpenAIEncoder: ("deployment_name", "dimensions"),
+    BM25Encoder: ("k1", "b"),
+    FastEmbedEncoder: ("max_length",),
+    BedrockEncoder: ("input_type",),
+    LocalEncoder: ("normalize_embeddings",),
+}
+
 # index type -> its class and the constructor params a file may hold. secrets (api keys,
 # connection strings) are left out on purpose: the index reads them from the environment
 _INDEXES: dict[str, tuple[type[BaseIndex], tuple[str, ...]]] = {
@@ -176,7 +188,10 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class EncoderConfig(_Strict):
+class EncoderConfig(BaseModel):
+    # the params depend on the type, so they ride as extra fields and are checked on build
+    model_config = ConfigDict(extra="allow")
+
     type: str
     name: str | None = None
 
@@ -460,16 +475,47 @@ def _encoder_config(encoder: DenseEncoder | SparseEncoder) -> EncoderConfig:
             f"{type(encoder).__name__} can't be saved to a file. a file rebuilds its "
             f"encoder with AutoEncoder, which builds: {', '.join(supported)}"
         )
+    if isinstance(encoder, BM25Encoder) and not encoder._default_tokenizer:
+        raise ValueError(
+            "a BM25Encoder with its own tokenizer can't be saved to a file, which would "
+            "load it back with the default one; build the router in code"
+        )
     name = (
         f"{encoder.type}/{encoder.name}"
         if isinstance(encoder, LiteLLMEncoder)
         else encoder.name
     )
-    return EncoderConfig(type=kind.value, name=name)
+    params = {
+        f: value
+        for f in _ENCODER_FIELDS.get(type(encoder), ())
+        if not isinstance(value := getattr(encoder, f), NotGiven)
+        and value != _default(type(encoder), f)
+    }
+    return EncoderConfig(type=kind.value, name=name, **params)
+
+
+def _default(cls: type[BaseModel], field: str) -> Any:
+    """what the constructor uses for a param that isn't given."""
+    param = inspect.signature(cls.__init__).parameters.get(field)
+    return cls.model_fields[field].default if param is None else param.default
 
 
 def _build_encoder(cfg: EncoderConfig) -> DenseEncoder | SparseEncoder:
-    return AutoEncoder(type=cfg.type, name=cfg.name).model
+    params = dict(cfg.model_extra or {})
+    if not params:
+        return AutoEncoder(type=cfg.type, name=cfg.name).model
+    cls = next((c for c, kind in _ENCODERS.items() if kind.value == cfg.type), None)
+    if cls is None:
+        raise ValueError(f"Encoder type '{cfg.type}' not supported")
+    fields = _ENCODER_FIELDS.get(cls, ())
+    if unknown := sorted(set(params) - set(fields)):
+        raise ValueError(
+            f"encoder type {cfg.type!r} doesn't take {unknown} from a file "
+            f"(it takes {['name', *fields]}); keys come from the environment"
+        )
+    if cfg.name is not None:
+        params["name"] = cfg.name
+    return cls(**params)
 
 
 def _index_config(index: BaseIndex) -> IndexConfig:
