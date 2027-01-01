@@ -377,3 +377,73 @@ class TestBM25ATIREFormula:
         assert np.all(np.isfinite(empty_emb.embedding))
         assert all(v == 0.0 for v in empty_emb.to_dict().values())
         assert real_emb.to_dict()[VOCAB.index("alpha") + 1] > 0.0
+
+
+class LargeVocabTokenizer(WordTokenizer):
+    """A word tokenizer that reports a vocabulary as large as a real subword
+    tokenizer's, most of which a small corpus never uses."""
+
+    @property
+    def vocab_size(self) -> int:
+        return 100_000
+
+
+class TestBM25Memory:
+    def test_fit_and_encode_documents_memory_does_not_scale_with_vocab(self):
+        """A dense (documents, vocab_size) matrix for 200 documents and a 100k
+        vocabulary is 160 MB; the encoder only needs the tokens present."""
+        import tracemalloc
+
+        encoder = BM25Encoder(
+            tokenizer=LargeVocabTokenizer(VOCAB), use_default_params=False
+        )
+        documents = [" ".join(VOCAB[: 1 + i % len(VOCAB)]) for i in range(200)]
+        tracemalloc.start()
+        try:
+            encoder.fit([Route(name="corpus", utterances=documents)])
+            encoder.encode_documents(documents)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        # the (1, vocab_size) document frequencies are 0.8 MB
+        assert peak < 10_000_000
+
+    def test_encode_documents_matches_dense_formula(self, word_encoder):
+        """Each document's entries are the ATIRE factor of the tokens it holds,
+        in token id order, and a document with no known token gets one zero entry."""
+        documents = ["alpha alpha beta", "", "eta", "zeta gamma alpha zeta"] + CORPUS
+        encoded = word_encoder.encode_documents(documents)
+
+        tf = word_encoder._tf(word_encoder._tokenizer.tokenize(documents))
+        lengths = tf.sum(axis=1, keepdims=True)
+        k1, b = word_encoder.k1, word_encoder.b
+        dense = (k1 + 1.0) * tf / (k1 * ((1.0 - b) + b * lengths / AVG_DOC_LEN) + tf)
+        expected = word_encoder._array_to_sparse_embeddings(dense)
+
+        assert len(encoded) == len(documents)
+        for got, want in zip(encoded, expected):
+            np.testing.assert_array_equal(got.embedding, want.embedding)
+
+
+@pytest.mark.parametrize("bad_id", [-1, len(VOCAB) + 1])
+def test_a_token_id_outside_the_vocabulary_is_an_error(word_encoder, mocker, bad_id):
+    """It must not be counted as a token of the next document."""
+    mocker.patch.object(
+        WordTokenizer, "tokenize", return_value=np.array([[1, bad_id], [2, 3]])
+    )
+    with pytest.raises(ValueError, match="outside its vocab_size"):
+        word_encoder.fit([Route(name="a", utterances=["x", "y"])])
+    with pytest.raises(ValueError, match="outside its vocab_size"):
+        word_encoder.encode_documents(["x", "y"])
+
+
+@pytest.mark.parametrize(
+    "ids, error",
+    [(np.array([[1.9], [2.0]]), TypeError), (np.zeros((0, 1), dtype=int), ValueError)],
+)
+def test_fit_rejects_fractional_ids_and_an_empty_corpus(
+    word_encoder, mocker, ids, error
+):
+    mocker.patch.object(WordTokenizer, "tokenize", return_value=ids)
+    with pytest.raises(error):
+        word_encoder.fit([Route(name="a", utterances=["x", "y"])])
