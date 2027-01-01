@@ -435,3 +435,15 @@ def test_a_token_id_outside_the_vocabulary_is_an_error(word_encoder, mocker, bad
         word_encoder.fit([Route(name="a", utterances=["x", "y"])])
     with pytest.raises(ValueError, match="outside its vocab_size"):
         word_encoder.encode_documents(["x", "y"])
+
+
+@pytest.mark.parametrize(
+    "ids, error",
+    [(np.array([[1.9], [2.0]]), TypeError), (np.zeros((0, 1), dtype=int), ValueError)],
+)
+def test_fit_rejects_fractional_ids_and_an_empty_corpus(
+    word_encoder, mocker, ids, error
+):
+    mocker.patch.object(WordTokenizer, "tokenize", return_value=ids)
+    with pytest.raises(error):
+        word_encoder.fit([Route(name="a", utterances=["x", "y"])])

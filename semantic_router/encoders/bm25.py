@@ -212,9 +212,13 @@ class BM25Encoder(SparseEncoder, FittableMixin, AsymmetricSparseMixin):
                 "Tokenizer not provided. Provide a tokenizer or set `use_default_params` to True"
             )
         docs = np.asarray(docs)
+        if docs.shape[0] == 0:
+            raise ValueError("No documents provided for encoding")
+        # a batch with no tokens at all can come back as an empty float array
+        if docs.size and not np.issubdtype(docs.dtype, np.integer):
+            raise TypeError(f"Token ids must be integers, got {docs.dtype}.")
         vocab_size = self._tokenizer.vocab_size
         rows, cols = np.nonzero(docs)  # `0` is padding, as in `_tf`
-        # an empty batch can come back as a float array, so cast the ids
         ids = docs[rows, cols].astype(np.int64)
         if ids.size and (ids.min() < 0 or ids.max() >= vocab_size):
             # such an id would be counted for another document below
