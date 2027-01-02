@@ -472,6 +472,22 @@ class QdrantIndex(BaseIndex):
             self.index_name, points_selector=self._route_selector(route_name)
         )
 
+    def delete_all(self):
+        """Delete every record in the index, or in this namespace if one is set,
+        keeping the collection.
+
+        :return: None
+        :rtype: None
+        """
+        if not self.client.collection_exists(self.index_name):
+            return
+        from qdrant_client import models
+
+        # a filter with no conditions matches every point
+        self.client.delete(
+            self.index_name, points_selector=self._build_filter() or models.Filter()
+        )
+
     def describe(self) -> IndexConfig:
         """Describe the index.
 
