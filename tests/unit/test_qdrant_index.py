@@ -371,6 +371,33 @@ class TestDelete:
         assert idx_a.get_utterances() == []
         assert len(idx_b.get_utterances()) == 2  # unaffected
 
+    def test_delete_all_removes_every_record(self):
+        idx = make_index()
+        idx.add(rand_vecs(3), ["r1", "r1", "r2"], ["a", "b", "c"])
+
+        idx.delete_all()
+
+        assert idx.get_utterances() == []
+        assert len(idx) == 0
+        assert idx.is_ready()  # the collection is kept
+
+    def test_delete_all_scoped_to_namespace(self, shared_pair):
+        idx_a = shared_pair("org-a")
+        idx_b = shared_pair("org-b")
+
+        idx_a.add(rand_vecs(2), ["r1", "r2"], ["a1", "a2"])
+        idx_b.add(rand_vecs(2), ["r1", "r2"], ["b1", "b2"])
+
+        idx_a.delete_all()
+
+        assert idx_a.get_utterances() == []
+        assert len(idx_b.get_utterances()) == 2  # unaffected
+
+    def test_delete_all_before_first_add_is_a_noop(self):
+        idx = make_index()
+        idx.delete_all()
+        assert not idx.is_ready()
+
 
 # ---------------------------------------------------------------------------
 # async paths — with and without namespace (shared in-memory client)
